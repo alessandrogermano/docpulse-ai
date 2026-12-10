@@ -1,0 +1,285 @@
+import logging
+from datetime import date
+from decimal import Decimal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from sqlalchemy import desc, func, select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.database import get_db
+from app.models.document import Document
+from app.schemas.document import (
+    CategoryMetricOut,
+    DocumentCategory,
+    DocumentListOut,
+    DocumentOut,
+    DocumentStatus,
+    MetricsOut,
+    MonthlyMetricOut,
+)
+from app.services.ai_service import AIExtractionError, extract_invoice_data
+from app.services.pdf_service import PDFExtractionError, extract_text_from_pdf
+from app.services.storage_service import StorageError, StorageService, get_storage_service
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api", tags=["Documents & Metrics"])
+
+_UPLOAD_CHUNK_SIZE = 64 * 1024
+_ALLOWED_CONTENT_TYPES = {"application/pdf", "application/octet-stream", "binary/octet-stream"}
+
+
+async def _read_upload_limited(file: UploadFile, max_bytes: int, max_mb: int) -> bytes:
+    """Lê o upload em blocos de 64 KB e interrompe se ultrapassar o limite configurado."""
+    chunks: list[bytes] = []
+    total_size = 0
+
+    while chunk := await file.read(_UPLOAD_CHUNK_SIZE):
+        total_size += len(chunk)
+        if total_size > max_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=f"Arquivo excede o limite de {max_mb} MB.",
+            )
+        chunks.append(chunk)
+
+    return b"".join(chunks)
+
+
+def _cleanup_storage(storage: StorageService, storage_key: str) -> None:
+    try:
+        storage.delete(storage_key)
+    except Exception:
+        logger.exception("Falha ao remover arquivo órfão do storage: %s", storage_key)
+
+
+@router.post("/documents/upload", response_model=DocumentOut, status_code=status.HTTP_201_CREATED)
+async def upload_document(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+) -> Document:
+    settings = get_settings()
+
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Apenas arquivos com extensão .pdf são aceitos.",
+        )
+
+    if file.content_type and file.content_type.lower() not in _ALLOWED_CONTENT_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Tipo de arquivo inválido. Envie um PDF.",
+        )
+
+    pdf_bytes = await _read_upload_limited(
+        file,
+        max_bytes=settings.max_upload_size_bytes,
+        max_mb=settings.MAX_UPLOAD_SIZE_MB,
+    )
+
+    try:
+        raw_text = extract_text_from_pdf(pdf_bytes)
+    except PDFExtractionError as exc:
+        logger.warning("Falha ao extrair texto do PDF %s: %s", file.filename, exc)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Não foi possível ler o PDF enviado. Verifique se é um PDF válido com texto selecionável.",
+        ) from exc
+
+    try:
+        storage = get_storage_service()
+        storage_key = storage.save(
+            filename=file.filename,
+            content=pdf_bytes,
+            content_type="application/pdf",
+        )
+    except StorageError as exc:
+        logger.exception("Erro ao salvar arquivo no storage: %s", file.filename)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Falha ao armazenar o arquivo enviado.",
+        ) from exc
+
+    try:
+        extracted = extract_invoice_data(raw_text)
+    except AIExtractionError as exc:
+        logger.error("Erro na extração via IA para %s: %s", file.filename, exc)
+        _cleanup_storage(storage, storage_key)
+
+        failed_doc = Document(
+            filename=file.filename,
+            storage_key="",
+            raw_text_preview=raw_text[:2000],
+            status=DocumentStatus.FAILED.value,
+            error_message="Falha ao extrair dados estruturados do documento.",
+        )
+        try:
+            db.add(failed_doc)
+            db.commit()
+        except SQLAlchemyError:
+            db.rollback()
+            logger.exception("Falha ao registrar documento com erro no banco: %s", file.filename)
+
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Não foi possível extrair os dados do documento com o serviço de IA.",
+        ) from exc
+
+    document = Document(
+        filename=file.filename,
+        storage_key=storage_key,
+        issuer_name=extracted.issuer_name,
+        issuer_tax_id=extracted.issuer_tax_id,
+        invoice_number=extracted.invoice_number,
+        issue_date=extracted.issue_date,
+        category=extracted.category.value,
+        currency=extracted.currency,
+        total_amount=extracted.total_amount,
+        extracted_items=[item.model_dump() for item in extracted.items],
+        raw_text_preview=raw_text[:2000],
+        status=DocumentStatus.PROCESSED.value,
+    )
+    try:
+        db.add(document)
+        db.commit()
+        db.refresh(document)
+    except SQLAlchemyError as exc:
+        db.rollback()
+        _cleanup_storage(storage, storage_key)
+        logger.exception("Erro ao persistir documento no PostgreSQL: %s", file.filename)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Erro interno ao salvar o documento processado.",
+        ) from exc
+
+    return document
+
+
+@router.get("/documents", response_model=DocumentListOut)
+def list_documents(
+    status_filter: DocumentStatus | None = Query(default=None, alias="status"),
+    category: DocumentCategory | None = Query(default=None),
+    issuer: str | None = Query(default=None, max_length=100),
+    search: str | None = Query(default=None, max_length=100),
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+) -> DocumentListOut:
+    filters = []
+    if status_filter is not None:
+        filters.append(Document.status == status_filter.value)
+    if category is not None:
+        filters.append(Document.category == category.value)
+    if issuer and (issuer_clean := issuer.strip()):
+        filters.append(Document.issuer_name.ilike(f"%{issuer_clean}%"))
+    if search and (search_clean := search.strip()):
+        term = f"%{search_clean}%"
+        filters.append(
+            Document.filename.ilike(term)
+            | Document.issuer_name.ilike(term)
+            | Document.invoice_number.ilike(term)
+        )
+    if start_date:
+        filters.append(Document.issue_date >= start_date)
+    if end_date:
+        filters.append(Document.issue_date <= end_date)
+
+    total = db.scalar(select(func.count(Document.id)).where(*filters)) or 0
+
+    items = list(
+        db.scalars(
+            select(Document)
+            .where(*filters)
+            .order_by(desc(Document.issue_date), desc(Document.created_at))
+            .offset(skip)
+            .limit(limit)
+        ).all()
+    )
+
+    return DocumentListOut(total=total, skip=skip, limit=limit, items=items)
+
+
+@router.get("/documents/{document_id}", response_model=DocumentOut)
+def get_document(document_id: UUID, db: Session = Depends(get_db)) -> Document:
+    document = db.get(Document, document_id)
+    if not document:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Documento não encontrado.",
+        )
+    return document
+
+
+@router.get("/metrics", response_model=MetricsOut)
+def get_metrics(db: Session = Depends(get_db)) -> MetricsOut:
+    processed = DocumentStatus.PROCESSED.value
+    failed = DocumentStatus.FAILED.value
+
+    total_documents = db.scalar(select(func.count(Document.id))) or 0
+    processed_documents = (
+        db.scalar(select(func.count(Document.id)).where(Document.status == processed)) or 0
+    )
+    failed_documents = (
+        db.scalar(select(func.count(Document.id)).where(Document.status == failed)) or 0
+    )
+    total_spend = db.scalar(
+        select(func.coalesce(func.sum(Document.total_amount), Decimal("0.00"))).where(
+            Document.status == processed
+        )
+    ) or Decimal("0.00")
+
+    category_expr = func.coalesce(Document.category, DocumentCategory.OTHER.value)
+    category_rows = db.execute(
+        select(
+            category_expr.label("category"),
+            func.count(Document.id).label("document_count"),
+            func.coalesce(func.sum(Document.total_amount), Decimal("0.00")).label("total_amount"),
+        )
+        .where(Document.status == processed)
+        .group_by(category_expr)
+        .order_by(desc("total_amount"))
+    ).all()
+
+    by_category = [
+        CategoryMetricOut(
+            category=row.category,
+            document_count=row.document_count,
+            total_amount=row.total_amount,
+        )
+        for row in category_rows
+    ]
+
+    month_expr = func.to_char(Document.issue_date, "YYYY-MM")
+    monthly_rows = db.execute(
+        select(
+            month_expr.label("month"),
+            func.count(Document.id).label("document_count"),
+            func.coalesce(func.sum(Document.total_amount), Decimal("0.00")).label("total_amount"),
+        )
+        .where(Document.status == processed, Document.issue_date.is_not(None))
+        .group_by(month_expr)
+        .order_by(month_expr.asc())
+    ).all()
+
+    monthly_evolution = [
+        MonthlyMetricOut(
+            month=row.month,
+            document_count=row.document_count,
+            total_amount=row.total_amount,
+        )
+        for row in monthly_rows
+    ]
+
+    return MetricsOut(
+        total_documents=total_documents,
+        processed_documents=processed_documents,
+        failed_documents=failed_documents,
+        total_spend=total_spend,
+        by_category=by_category,
+        monthly_evolution=monthly_evolution,
+    )

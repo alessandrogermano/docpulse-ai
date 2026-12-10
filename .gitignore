@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+env/
+ENV/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Variáveis de ambiente e segredos
+.env
+.env.local
+.env.*.local
+
+# Armazenamento local de uploads (fallback dev)
+uploads/
+backend/uploads/
+
+# Node / Next.js (Fase 2)
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/dist/
+
+# Logs e sistema
+*.log
+.DS_Store
+Thumbs.db
