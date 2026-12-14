@@ -1,0 +1,44 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+5 0 obj
+<< /Length 702 >>
+stream
+BT
+/F1 16 Tf 50 740 Td (NOTA FISCAL DE SERVICOS ELETRONICA - NFS-e) Tj
+/F1 11 Tf 0 -28 Td (Emissor: CloudScale Infraestrutura Ltda) Tj
+0 -18 Td (CNPJ: 12.345.678/0001-99) Tj
+0 -18 Td (Numero da Fatura: NF-2026-00482) Tj
+0 -18 Td (Data de Emissao: 2026-12-10) Tj
+0 -18 Td (Categoria: Infraestrutura Cloud | Moeda: BRL) Tj
+0 -28 Td (ITENS DISCRIMINADOS:) Tj
+0 -20 Td (1. Cluster Kubernetes Gerenciado Producao - Qtd: 1 - Unit: 2450.00 - Total: 2450.00) Tj
+0 -18 Td (2. PostgreSQL Alta Disponibilidade - Qtd: 1 - Unit: 1180.00 - Total: 1180.00) Tj
+0 -18 Td (3. Storage S3 Backup Corporativo 500GB - Qtd: 1 - Unit: 220.00 - Total: 220.00) Tj
+/F1 13 Tf 0 -30 Td (VALOR TOTAL DO DOCUMENTO: R$ 3.850,00) Tj
+ET
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000000311 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1064
+%%EOF
