@@ -3,7 +3,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Date, DateTime, Index, Numeric, String, Text
+from sqlalchemy import Date, DateTime, Index, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -17,6 +17,8 @@ def _utcnow() -> datetime:
 class Document(Base):
     __tablename__ = "documents"
     __table_args__ = (
+        UniqueConstraint("session_id", "file_hash", name="uq_session_file_hash"),
+        Index("ix_documents_session_status_date", "session_id", "status", "issue_date"),
         Index("ix_documents_status_issue_date", "status", "issue_date"),
         Index("ix_documents_category", "category"),
         Index("ix_documents_issuer_name", "issuer_name"),
@@ -26,6 +28,17 @@ class Document(Base):
         UUID(as_uuid=True),
         primary_key=True,
         default=uuid.uuid4,
+    )
+    session_id: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        default="default-session",
+        index=True,
+    )
+    file_hash: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        index=True,
     )
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     storage_key: Mapped[str] = mapped_column(String(512), nullable=False)

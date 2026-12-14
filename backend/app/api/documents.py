@@ -1,11 +1,13 @@
+import hashlib
 import logging
 from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy import desc, func, select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -20,7 +22,7 @@ from app.schemas.document import (
     MetricsOut,
     MonthlyMetricOut,
 )
-from app.security import limiter, validate_pdf_magic_bytes, verify_demo_access
+from app.security import get_session_id, limiter, validate_pdf_magic_bytes, verify_demo_access
 from app.services.ai_service import AIExtractionError, extract_invoice_data
 from app.services.pdf_service import PDFExtractionError, extract_text_from_pdf
 from app.services.storage_service import StorageError, StorageService, get_storage_service
@@ -60,12 +62,28 @@ def _cleanup_storage(storage: StorageService, storage_key: str) -> None:
         logger.exception("Falha ao remover arquivo órfão do storage: %s", storage_key)
 
 
+def _get_session_document(db: Session, document_id: UUID, session_id: str) -> Document:
+    document = db.scalar(
+        select(Document).where(
+            Document.id == document_id,
+            Document.session_id == session_id,
+        )
+    )
+    if not document:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Documento não encontrado.",
+        )
+    return document
+
+
 @router.post("/documents/upload", response_model=DocumentOut, status_code=status.HTTP_201_CREATED)
 @limiter.limit("5/minute")
 async def upload_document(
     request: Request,
     file: UploadFile = File(...),
     _: None = Depends(verify_demo_access),
+    session_id: str = Depends(get_session_id),
     db: Session = Depends(get_db),
 ) -> Document:
     settings = get_settings()
@@ -87,6 +105,19 @@ async def upload_document(
         max_bytes=settings.max_upload_size_bytes,
         max_mb=settings.MAX_UPLOAD_SIZE_MB,
     )
+    file_hash = hashlib.sha256(pdf_bytes).hexdigest()
+
+    existing = db.scalar(
+        select(Document).where(
+            Document.session_id == session_id,
+            Document.file_hash == file_hash,
+        )
+    )
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Este documento já foi enviado e processado nesta sessão.",
+        )
 
     try:
         raw_text = extract_text_from_pdf(pdf_bytes)
@@ -118,6 +149,8 @@ async def upload_document(
         _cleanup_storage(storage, storage_key)
 
         failed_doc = Document(
+            session_id=session_id,
+            file_hash=None,
             filename=file.filename,
             storage_key="",
             raw_text_preview=raw_text[:2000],
@@ -137,6 +170,8 @@ async def upload_document(
         ) from exc
 
     document = Document(
+        session_id=session_id,
+        file_hash=file_hash,
         filename=file.filename,
         storage_key=storage_key,
         issuer_name=extracted.issuer_name,
@@ -154,6 +189,14 @@ async def upload_document(
         db.add(document)
         db.commit()
         db.refresh(document)
+    except IntegrityError as exc:
+        db.rollback()
+        _cleanup_storage(storage, storage_key)
+        logger.info("Upload concorrente duplicado detectado para sessão %s", session_id)
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Este documento já foi enviado e processado nesta sessão.",
+        ) from exc
     except SQLAlchemyError as exc:
         db.rollback()
         _cleanup_storage(storage, storage_key)
@@ -176,9 +219,10 @@ def list_documents(
     end_date: date | None = Query(default=None),
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
+    session_id: str = Depends(get_session_id),
     db: Session = Depends(get_db),
 ) -> DocumentListOut:
-    filters = []
+    filters = [Document.session_id == session_id]
     if status_filter is not None:
         filters.append(Document.status == status_filter.value)
     if category is not None:
@@ -213,28 +257,57 @@ def list_documents(
 
 
 @router.get("/documents/{document_id}", response_model=DocumentOut)
-def get_document(document_id: UUID, db: Session = Depends(get_db)) -> Document:
-    document = db.get(Document, document_id)
-    if not document:
+def get_document(
+    document_id: UUID,
+    session_id: str = Depends(get_session_id),
+    db: Session = Depends(get_db),
+) -> Document:
+    return _get_session_document(db, document_id, session_id)
+
+
+@router.get("/documents/{document_id}/file")
+def download_document_file(
+    document_id: UUID,
+    session_id: str = Depends(get_session_id),
+    db: Session = Depends(get_db),
+) -> FileResponse:
+    document = _get_session_document(db, document_id, session_id)
+    if not document.storage_key:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Documento não encontrado.",
+            detail="Arquivo PDF não disponível para este documento.",
         )
-    return document
+
+    try:
+        file_path = get_storage_service().get_file_path(document.storage_key)
+    except StorageError as exc:
+        logger.exception("Erro ao localizar arquivo do documento %s", document_id)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Falha ao recuperar o arquivo no armazenamento.",
+        ) from exc
+
+    if file_path is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Arquivo PDF não encontrado no armazenamento.",
+        )
+
+    return FileResponse(
+        path=file_path,
+        media_type="application/pdf",
+        filename=document.filename,
+    )
 
 
 @router.delete("/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_document(
     document_id: UUID,
     _: None = Depends(verify_demo_access),
+    session_id: str = Depends(get_session_id),
     db: Session = Depends(get_db),
 ) -> None:
-    document = db.get(Document, document_id)
-    if not document:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Documento não encontrado.",
-        )
+    document = _get_session_document(db, document_id, session_id)
 
     storage_key = document.storage_key
     try:
@@ -253,20 +326,31 @@ def delete_document(
 
 
 @router.get("/metrics", response_model=MetricsOut)
-def get_metrics(db: Session = Depends(get_db)) -> MetricsOut:
+def get_metrics(
+    session_id: str = Depends(get_session_id),
+    db: Session = Depends(get_db),
+) -> MetricsOut:
     processed = DocumentStatus.PROCESSED.value
     failed = DocumentStatus.FAILED.value
+    session_filter = Document.session_id == session_id
 
-    total_documents = db.scalar(select(func.count(Document.id))) or 0
+    total_documents = db.scalar(select(func.count(Document.id)).where(session_filter)) or 0
     processed_documents = (
-        db.scalar(select(func.count(Document.id)).where(Document.status == processed)) or 0
+        db.scalar(
+            select(func.count(Document.id)).where(session_filter, Document.status == processed)
+        )
+        or 0
     )
     failed_documents = (
-        db.scalar(select(func.count(Document.id)).where(Document.status == failed)) or 0
+        db.scalar(
+            select(func.count(Document.id)).where(session_filter, Document.status == failed)
+        )
+        or 0
     )
     total_spend = db.scalar(
         select(func.coalesce(func.sum(Document.total_amount), Decimal("0.00"))).where(
-            Document.status == processed
+            session_filter,
+            Document.status == processed,
         )
     ) or Decimal("0.00")
 
@@ -277,7 +361,7 @@ def get_metrics(db: Session = Depends(get_db)) -> MetricsOut:
             func.count(Document.id).label("document_count"),
             func.coalesce(func.sum(Document.total_amount), Decimal("0.00")).label("total_amount"),
         )
-        .where(Document.status == processed)
+        .where(session_filter, Document.status == processed)
         .group_by(category_expr)
         .order_by(desc("total_amount"))
     ).all()
@@ -298,7 +382,7 @@ def get_metrics(db: Session = Depends(get_db)) -> MetricsOut:
             func.count(Document.id).label("document_count"),
             func.coalesce(func.sum(Document.total_amount), Decimal("0.00")).label("total_amount"),
         )
-        .where(Document.status == processed, Document.issue_date.is_not(None))
+        .where(session_filter, Document.status == processed, Document.issue_date.is_not(None))
         .group_by(month_expr)
         .order_by(month_expr.asc())
     ).all()

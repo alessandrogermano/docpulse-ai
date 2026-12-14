@@ -1,5 +1,7 @@
 import os
+import re
 import secrets
+
 from fastapi import Header, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from slowapi import Limiter
@@ -8,6 +10,9 @@ from slowapi.util import get_remote_address
 from starlette.middleware.base import BaseHTTPMiddleware
 
 limiter = Limiter(key_func=get_remote_address)
+
+_SESSION_ID_PATTERN = re.compile(r"^[A-Za-z0-9-]{8,64}$")
+DEFAULT_SESSION_ID = "default-session"
 
 
 async def rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
@@ -26,6 +31,18 @@ def verify_demo_access(x_demo_key: str | None = Header(default=None)) -> None:
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Chave de demonstração inválida ou ausente no cabeçalho X-Demo-Key.",
         )
+
+
+def get_session_id(x_session_id: str | None = Header(default=None)) -> str:
+    if x_session_id is None:
+        return DEFAULT_SESSION_ID
+    cleaned = x_session_id.strip()
+    if not _SESSION_ID_PATTERN.fullmatch(cleaned):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cabeçalho X-Session-ID inválido. Use entre 8 e 64 caracteres alfanuméricos ou hífens.",
+        )
+    return cleaned
 
 
 def validate_pdf_magic_bytes(header_bytes: bytes) -> None:

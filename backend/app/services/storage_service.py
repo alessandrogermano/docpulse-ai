@@ -1,4 +1,5 @@
 import re
+import tempfile
 import uuid
 from pathlib import Path
 from typing import Protocol
@@ -16,6 +17,7 @@ class StorageError(Exception):
 class StorageService(Protocol):
     def save(self, filename: str, content: bytes, content_type: str = "application/pdf") -> str: ...
     def delete(self, storage_key: str) -> None: ...
+    def get_file_path(self, storage_key: str) -> Path | None: ...
 
 
 def _build_safe_key(filename: str) -> str:
@@ -46,6 +48,14 @@ class LocalStorageService:
         target_path = (self.base_path / storage_key).resolve()
         if target_path.is_relative_to(self.base_path) and target_path.is_file():
             target_path.unlink()
+
+    def get_file_path(self, storage_key: str) -> Path | None:
+        if not storage_key:
+            return None
+        target_path = (self.base_path / storage_key).resolve()
+        if target_path.is_relative_to(self.base_path) and target_path.is_file():
+            return target_path
+        return None
 
 
 class S3StorageService:
@@ -86,6 +96,23 @@ class S3StorageService:
             self.client.delete_object(Bucket=self.bucket_name, Key=storage_key)
         except (BotoCoreError, ClientError) as exc:
             raise StorageError(f"Erro ao remover arquivo do bucket S3: {exc}") from exc
+
+    def get_file_path(self, storage_key: str) -> Path | None:
+        if not storage_key:
+            return None
+        cache_dir = Path(tempfile.gettempdir()) / "docpulse_cache"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", Path(storage_key).name)
+        target = cache_dir / f"{uuid.uuid4().hex}_{safe_name}"
+        try:
+            self.client.download_file(self.bucket_name, storage_key, str(target))
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") in {"404", "NoSuchKey"}:
+                return None
+            raise StorageError(f"Erro ao baixar arquivo do bucket S3: {exc}") from exc
+        except BotoCoreError as exc:
+            raise StorageError(f"Erro ao baixar arquivo do bucket S3: {exc}") from exc
+        return target
 
 
 def get_storage_service() -> StorageService:

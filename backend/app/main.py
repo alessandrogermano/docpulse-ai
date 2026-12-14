@@ -1,5 +1,6 @@
 import logging
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -11,7 +12,8 @@ from sqlalchemy.orm import Session
 
 from app.api.documents import router as documents_router
 from app.core.config import get_settings
-from app.core.database import get_db
+from app.core.database import ensure_document_schema, get_db
+from app.core.observability import RequestIDMiddleware
 from app.security import SecurityHeadersMiddleware, limiter, rate_limit_handler
 
 _BASE_DIR = Path(__file__).resolve().parents[1]
@@ -32,10 +34,22 @@ allowed_origins = [
     if origin.strip()
 ] or ["http://localhost:3000"]
 
+
+@asynccontextmanager
+async def lifespan(fastapi_app: FastAPI):
+    if get_db not in fastapi_app.dependency_overrides:
+        try:
+            ensure_document_schema()
+        except Exception:
+            logger.exception("Falha ao verificar schema da tabela documents na inicialização.")
+    yield
+
+
 app = FastAPI(
     title=settings.APP_NAME,
     description="API para extração estruturada de notas fiscais e faturas em PDF.",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 app.state.limiter = limiter
@@ -45,9 +59,11 @@ app.add_middleware(
     allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "X-Demo-Key"],
+    allow_headers=["Content-Type", "X-Demo-Key", "X-Session-ID"],
+    expose_headers=["X-Request-ID"],
 )
 app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(RequestIDMiddleware)
 
 app.include_router(documents_router)
 

@@ -120,6 +120,8 @@ class DocumentOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
+    session_id: str
+    file_hash: str | None = None
     filename: str
     storage_key: str
     issuer_name: str | None = None
