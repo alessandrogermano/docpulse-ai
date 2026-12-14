@@ -3,7 +3,7 @@ from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from sqlalchemy import desc, func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -20,6 +20,7 @@ from app.schemas.document import (
     MetricsOut,
     MonthlyMetricOut,
 )
+from app.security import limiter, validate_pdf_magic_bytes, verify_demo_access
 from app.services.ai_service import AIExtractionError, extract_invoice_data
 from app.services.pdf_service import PDFExtractionError, extract_text_from_pdf
 from app.services.storage_service import StorageError, StorageService, get_storage_service
@@ -32,18 +33,22 @@ _ALLOWED_CONTENT_TYPES = {"application/pdf", "application/octet-stream", "binary
 
 
 async def _read_upload_limited(file: UploadFile, max_bytes: int, max_mb: int) -> bytes:
-    """Lê o upload em blocos de 64 KB e interrompe se ultrapassar o limite configurado."""
     chunks: list[bytes] = []
     total_size = 0
 
     while chunk := await file.read(_UPLOAD_CHUNK_SIZE):
+        if not chunks:
+            validate_pdf_magic_bytes(chunk)
         total_size += len(chunk)
         if total_size > max_bytes:
             raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                 detail=f"Arquivo excede o limite de {max_mb} MB.",
             )
         chunks.append(chunk)
+
+    if not chunks:
+        validate_pdf_magic_bytes(b"")
 
     return b"".join(chunks)
 
@@ -56,8 +61,11 @@ def _cleanup_storage(storage: StorageService, storage_key: str) -> None:
 
 
 @router.post("/documents/upload", response_model=DocumentOut, status_code=status.HTTP_201_CREATED)
+@limiter.limit("5/minute")
 async def upload_document(
+    request: Request,
     file: UploadFile = File(...),
+    _: None = Depends(verify_demo_access),
     db: Session = Depends(get_db),
 ) -> Document:
     settings = get_settings()
@@ -213,6 +221,35 @@ def get_document(document_id: UUID, db: Session = Depends(get_db)) -> Document:
             detail="Documento não encontrado.",
         )
     return document
+
+
+@router.delete("/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_document(
+    document_id: UUID,
+    _: None = Depends(verify_demo_access),
+    db: Session = Depends(get_db),
+) -> None:
+    document = db.get(Document, document_id)
+    if not document:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Documento não encontrado.",
+        )
+
+    storage_key = document.storage_key
+    try:
+        db.delete(document)
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.exception("Erro ao excluir documento %s", document_id)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Erro interno ao excluir o documento.",
+        ) from exc
+
+    if storage_key:
+        _cleanup_storage(get_storage_service(), storage_key)
 
 
 @router.get("/metrics", response_model=MetricsOut)

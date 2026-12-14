@@ -7,7 +7,6 @@ from app.core.config import get_settings
 
 settings = get_settings()
 
-# pool_pre_ping evita falhas em conexões serverless encerradas por inatividade.
 engine = create_engine(
     settings.DATABASE_URL,
     pool_pre_ping=True,

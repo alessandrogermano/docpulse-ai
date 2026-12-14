@@ -1,13 +1,22 @@
 import logging
+import os
+from pathlib import Path
 
+from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from slowapi.errors import RateLimitExceeded
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.api.documents import router as documents_router
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.security import SecurityHeadersMiddleware, limiter, rate_limit_handler
+
+_BASE_DIR = Path(__file__).resolve().parents[1]
+load_dotenv(_BASE_DIR.parent / ".env", override=False)
+load_dotenv(_BASE_DIR / ".env", override=False)
 
 settings = get_settings()
 logger = logging.getLogger(__name__)
@@ -17,19 +26,28 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
 
+allowed_origins = [
+    origin.strip()
+    for origin in os.getenv("ALLOWED_ORIGINS", "http://localhost:3000").split(",")
+    if origin.strip()
+] or ["http://localhost:3000"]
+
 app = FastAPI(
     title=settings.APP_NAME,
     description="API para extração estruturada de notas fiscais e faturas em PDF.",
     version="0.1.0",
 )
 
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, rate_limit_handler)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origins_list,
+    allow_origins=allowed_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "X-Demo-Key"],
 )
+app.add_middleware(SecurityHeadersMiddleware)
 
 app.include_router(documents_router)
 
