@@ -105,15 +105,18 @@ export default function HomePage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="flex min-h-screen flex-col">
       <Header
         sessionId={sessionId}
         onResetSession={handleResetSession}
         onDemoKeyChange={refreshAll}
       />
 
-      <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6 sm:px-6 lg:px-8">
-        <UploadZone onUploadComplete={refreshAll} />
+      <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-7 sm:px-6 lg:px-8">
+        <UploadZone
+          key={sessionId || "initial"}
+          onUploadComplete={refreshAll}
+        />
 
         <MetricsAndChart metrics={metrics} loading={loadingMetrics} />
 

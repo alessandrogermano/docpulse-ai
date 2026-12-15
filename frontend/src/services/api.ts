@@ -122,12 +122,25 @@ export async function uploadDocument(file: File): Promise<DocumentRecord> {
   const formData = new FormData();
   formData.append("file", file);
 
-  const response = await fetch(`${API_BASE_URL}/api/documents/upload`, {
-    method: "POST",
-    headers: buildHeaders(),
-    body: formData,
-  });
-  return handleResponse<DocumentRecord>(response);
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 60000);
+
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/documents/upload`, {
+      method: "POST",
+      headers: buildHeaders(),
+      body: formData,
+      signal: controller.signal,
+    });
+    return await handleResponse<DocumentRecord>(response);
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new ApiError(408, "Tempo limite excedido (60s) ao aguardar resposta da API.");
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
 }
 
 export async function listDocuments(
