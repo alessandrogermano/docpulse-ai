@@ -6,26 +6,29 @@ endobj
 << /Type /Pages /Kids [3 0 R] /Count 1 >>
 endobj
 3 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>
 endobj
 4 0 obj
 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
 endobj
 5 0 obj
-<< /Length 702 >>
+<< /Length 520 >>
 stream
 BT
-/F1 16 Tf 50 740 Td (NOTA FISCAL DE SERVICOS ELETRONICA - NFS-e) Tj
-/F1 11 Tf 0 -28 Td (Emissor: CloudScale Infraestrutura Ltda) Tj
-0 -18 Td (CNPJ: 12.345.678/0001-99) Tj
-0 -18 Td (Numero da Fatura: NF-2026-00482) Tj
-0 -18 Td (Data de Emissao: 2026-12-10) Tj
-0 -18 Td (Categoria: Infraestrutura Cloud | Moeda: BRL) Tj
-0 -28 Td (ITENS DISCRIMINADOS:) Tj
-0 -20 Td (1. Cluster Kubernetes Gerenciado Producao - Qtd: 1 - Unit: 2450.00 - Total: 2450.00) Tj
-0 -18 Td (2. PostgreSQL Alta Disponibilidade - Qtd: 1 - Unit: 1180.00 - Total: 1180.00) Tj
-0 -18 Td (3. Storage S3 Backup Corporativo 500GB - Qtd: 1 - Unit: 220.00 - Total: 220.00) Tj
-/F1 13 Tf 0 -30 Td (VALOR TOTAL DO DOCUMENTO: R$ 3.850,00) Tj
+/F1 16 Tf
+50 780 Td
+(FATURA DE SERVICOS CORPORATIVOS - #INV-2026-0891) Tj
+/F1 11 Tf
+0 -28 Td
+(Fornecedor: CloudScale Infraestrutura Ltda | CNPJ: 12.345.678/0001-90) Tj
+0 -18 Td
+(Data de Emissao: 2026-12-10 | Categoria: Infraestrutura Cloud | Moeda: BRL) Tj
+0 -30 Td
+(Item 1: Cluster Kubernetes Gerenciado - Qtd: 1 - Unit: R$ 2.500,00 - Total: R$ 2.500,00) Tj
+0 -18 Td
+(Item 2: Banco de Dados PostgreSQL Dedicado - Qtd: 1 - Unit: R$ 1.250,00 - Total: R$ 1.250,00) Tj
+0 -28 Td
+(Valor Total da Fatura: R$ 3.750,00) Tj
 ET
 endstream
 endobj
@@ -40,5 +43,5 @@ xref
 trailer
 << /Size 6 /Root 1 0 R >>
 startxref
-1064
+882
 %%EOF

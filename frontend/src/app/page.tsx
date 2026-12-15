@@ -22,6 +22,7 @@ export default function HomePage() {
 
   const [loadingDocs, setLoadingDocs] = useState<boolean>(true);
   const [loadingMetrics, setLoadingMetrics] = useState<boolean>(true);
+  const [isUploading, setIsUploading] = useState<boolean>(false);
 
   const [search, setSearch] = useState<string>("");
   const [debouncedSearch, setDebouncedSearch] = useState<string>("");
@@ -44,10 +45,12 @@ export default function HomePage() {
 
   const fetchMetrics = useCallback(async () => {
     setLoadingMetrics(true);
+    const minDelay = new Promise((resolve) => window.setTimeout(resolve, 700));
     try {
-      const data = await getMetrics();
+      const [data] = await Promise.all([getMetrics(), minDelay]);
       setMetrics(data);
     } catch {
+      await minDelay;
       setMetrics(null);
     } finally {
       setLoadingMetrics(false);
@@ -56,15 +59,20 @@ export default function HomePage() {
 
   const fetchDocuments = useCallback(async () => {
     setLoadingDocs(true);
+    const minDelay = new Promise((resolve) => window.setTimeout(resolve, 700));
     try {
-      const res = await listDocuments({
-        search: debouncedSearch || undefined,
-        start_date: startDate || undefined,
-        end_date: endDate || undefined,
-        limit: 100,
-      });
+      const [res] = await Promise.all([
+        listDocuments({
+          search: debouncedSearch || undefined,
+          start_date: startDate || undefined,
+          end_date: endDate || undefined,
+          limit: 100,
+        }),
+        minDelay,
+      ]);
       setDocuments(res.items);
     } catch {
+      await minDelay;
       setDocuments([]);
     } finally {
       setLoadingDocs(false);
@@ -90,6 +98,7 @@ export default function HomePage() {
     const freshId = resetSession();
     setSessionId(freshId);
     setSelectedDocument(null);
+    setIsUploading(false);
     setSearch("");
     setDebouncedSearch("");
     setStartDate("");
@@ -116,13 +125,20 @@ export default function HomePage() {
         <UploadZone
           key={sessionId || "initial"}
           onUploadComplete={refreshAll}
+          onProcessingChange={setIsUploading}
         />
 
-        <MetricsAndChart metrics={metrics} loading={loadingMetrics} />
+        <MetricsAndChart
+          metrics={metrics}
+          documents={documents}
+          loading={loadingMetrics}
+          isProcessing={isUploading}
+        />
 
         <DocumentsTable
           documents={documents}
-          loading={loadingDocs}
+          loading={loadingDocs || (isUploading && documents.length === 0)}
+          isProcessing={isUploading}
           search={search}
           onSearchChange={setSearch}
           startDate={startDate}

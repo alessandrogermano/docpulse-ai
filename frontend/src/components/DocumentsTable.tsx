@@ -15,6 +15,7 @@ import { useTranslation } from "@/i18n/LanguageContext";
 interface DocumentsTableProps {
   documents: DocumentRecord[];
   loading: boolean;
+  isProcessing?: boolean;
   search: string;
   onSearchChange: (value: string) => void;
   startDate: string;
@@ -53,6 +54,7 @@ function getToneClass(seed: string) {
 export function DocumentsTable({
   documents,
   loading,
+  isProcessing = false,
   search,
   onSearchChange,
   startDate,
@@ -268,32 +270,32 @@ export function DocumentsTable({
                   <tr key={row} className="animate-pulse">
                     <td className="py-3.5 pr-3">
                       <div className="flex items-center gap-3">
-                        <div className="h-9 w-9 shrink-0 rounded-xl bg-slate-200/80 dark:bg-slate-800" />
+                        <div className="h-9 w-9 shrink-0 rounded-xl bg-slate-200 dark:bg-slate-700/80" />
                         <div className="space-y-1.5">
-                          <div className="h-3.5 w-40 rounded bg-slate-200 dark:bg-slate-800" />
-                          <div className="h-2.5 w-28 rounded bg-slate-200/70 dark:bg-slate-800/70" />
+                          <div className="h-3.5 w-40 rounded bg-slate-300 dark:bg-slate-700" />
+                          <div className="h-2.5 w-28 rounded bg-slate-200 dark:bg-slate-800" />
                         </div>
                       </div>
                     </td>
                     <td className="px-3 py-3.5">
-                      <div className="h-3.5 w-24 rounded bg-slate-200/80 dark:bg-slate-800" />
+                      <div className="h-3.5 w-24 rounded bg-slate-200 dark:bg-slate-700/80" />
                     </td>
                     <td className="px-3 py-3.5">
-                      <div className="h-3.5 w-20 rounded bg-slate-200/80 dark:bg-slate-800" />
+                      <div className="h-3.5 w-20 rounded bg-slate-200 dark:bg-slate-700/80" />
                     </td>
                     <td className="px-3 py-3.5">
-                      <div className="h-6 w-28 rounded-lg bg-slate-200/80 dark:bg-slate-800" />
+                      <div className="h-6 w-28 rounded-lg bg-slate-200 dark:bg-slate-700/80" />
                     </td>
                     <td className="px-3 py-3.5">
-                      <div className="ml-auto h-4 w-20 rounded bg-slate-200 dark:bg-slate-800" />
+                      <div className="ml-auto h-4 w-20 rounded bg-slate-300 dark:bg-slate-700" />
                     </td>
                     <td className="px-3 py-3.5">
-                      <div className="h-5 w-20 rounded-full bg-slate-200/80 dark:bg-slate-800" />
+                      <div className="h-5 w-20 rounded-full bg-slate-200 dark:bg-slate-700/80" />
                     </td>
                     <td className="py-3.5 pl-3">
                       <div className="ml-auto flex justify-end gap-1.5">
-                        <div className="h-7 w-7 rounded-lg bg-slate-200/70 dark:bg-slate-800/70" />
-                        <div className="h-7 w-7 rounded-lg bg-slate-200/70 dark:bg-slate-800/70" />
+                        <div className="h-7 w-7 rounded-lg bg-slate-200 dark:bg-slate-800" />
+                        <div className="h-7 w-7 rounded-lg bg-slate-200 dark:bg-slate-800" />
                       </div>
                     </td>
                   </tr>
@@ -311,17 +313,17 @@ export function DocumentsTable({
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
-                    <div className="h-9 w-9 rounded-xl bg-slate-200 dark:bg-slate-800" />
+                    <div className="h-9 w-9 rounded-xl bg-slate-300 dark:bg-slate-700" />
                     <div className="space-y-1.5">
-                      <div className="h-3.5 w-32 rounded bg-slate-200 dark:bg-slate-800" />
-                      <div className="h-2.5 w-24 rounded bg-slate-200/70 dark:bg-slate-800/70" />
+                      <div className="h-3.5 w-32 rounded bg-slate-300 dark:bg-slate-700" />
+                      <div className="h-2.5 w-24 rounded bg-slate-200 dark:bg-slate-800" />
                     </div>
                   </div>
-                  <div className="h-5 w-16 rounded-full bg-slate-200 dark:bg-slate-800" />
+                  <div className="h-5 w-16 rounded-full bg-slate-300 dark:bg-slate-700" />
                 </div>
                 <div className="mt-3.5 flex items-center justify-between">
-                  <div className="h-3 w-28 rounded bg-slate-200/70 dark:bg-slate-800/70" />
-                  <div className="h-4 w-20 rounded bg-slate-200 dark:bg-slate-800" />
+                  <div className="h-3 w-28 rounded bg-slate-200 dark:bg-slate-800" />
+                  <div className="h-4 w-20 rounded bg-slate-300 dark:bg-slate-700" />
                 </div>
               </div>
             ))}
@@ -353,6 +355,45 @@ export function DocumentsTable({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
+                {/* Linha Skeleton no topo enquanto a IA processa um novo arquivo */}
+                {isProcessing && (
+                  <tr className="animate-pulse bg-blue-50/35 dark:bg-blue-950/20">
+                    <td className="py-3.5 pr-3">
+                      <div className="flex items-center gap-3">
+                        <div className="h-9 w-9 shrink-0 rounded-xl bg-blue-200/80 dark:bg-blue-900/60" />
+                        <div className="space-y-1.5">
+                          <div className="h-3.5 w-44 rounded bg-blue-200/90 dark:bg-blue-800/70" />
+                          <div className="h-2.5 w-32 rounded bg-slate-200 dark:bg-slate-800" />
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-3 py-3.5">
+                      <div className="h-3.5 w-24 rounded bg-slate-200 dark:bg-slate-700/80" />
+                    </td>
+                    <td className="px-3 py-3.5">
+                      <div className="h-3.5 w-20 rounded bg-slate-200 dark:bg-slate-700/80" />
+                    </td>
+                    <td className="px-3 py-3.5">
+                      <div className="h-6 w-28 rounded-lg bg-slate-200 dark:bg-slate-700/80" />
+                    </td>
+                    <td className="px-3 py-3.5">
+                      <div className="ml-auto h-4 w-20 rounded bg-blue-200/90 dark:bg-blue-800/70" />
+                    </td>
+                    <td className="px-3 py-3.5">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-100/80 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+                        <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
+                        {locale === "pt" ? "Extraindo..." : "Extracting..."}
+                      </span>
+                    </td>
+                    <td className="py-3.5 pl-3">
+                      <div className="ml-auto flex justify-end gap-1.5">
+                        <div className="h-7 w-7 rounded-lg bg-slate-200 dark:bg-slate-800" />
+                        <div className="h-7 w-7 rounded-lg bg-slate-200 dark:bg-slate-800" />
+                      </div>
+                    </td>
+                  </tr>
+                )}
+
                 {documents.map((doc) => {
                   const displayName = doc.issuer_name || doc.filename;
                   const initials = getInitials(displayName);
@@ -452,6 +493,21 @@ export function DocumentsTable({
 
           {/* Cards Mobile */}
           <div className="space-y-3 md:hidden">
+            {isProcessing && (
+              <div className="animate-pulse rounded-xl border border-blue-200/80 bg-blue-50/40 p-3.5 dark:border-blue-500/30 dark:bg-blue-950/20">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="h-9 w-9 rounded-xl bg-blue-200 dark:bg-blue-800" />
+                    <div className="space-y-1.5">
+                      <div className="h-3.5 w-32 rounded bg-blue-200 dark:bg-blue-800" />
+                      <div className="h-2.5 w-24 rounded bg-slate-200 dark:bg-slate-800" />
+                    </div>
+                  </div>
+                  <div className="h-5 w-16 rounded-full bg-blue-200 dark:bg-blue-800" />
+                </div>
+              </div>
+            )}
+
             {documents.map((doc) => {
               const displayName = doc.issuer_name || doc.filename;
               const initials = getInitials(displayName);

@@ -32,9 +32,13 @@ interface QueueItem {
 
 interface UploadZoneProps {
   onUploadComplete: () => void;
+  onProcessingChange?: (isProcessing: boolean) => void;
 }
 
-export function UploadZone({ onUploadComplete }: UploadZoneProps) {
+export function UploadZone({
+  onUploadComplete,
+  onProcessingChange,
+}: UploadZoneProps) {
   const { locale, t } = useTranslation();
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [isDragging, setIsDragging] = useState(false);
@@ -59,6 +63,14 @@ export function UploadZone({ onUploadComplete }: UploadZoneProps) {
       isMountedRef.current = false;
     };
   }, []);
+
+  const isProcessing = queue.some(
+    (item) => item.status === "pending" || item.status === "uploading"
+  );
+
+  useEffect(() => {
+    onProcessingChange?.(isProcessing);
+  }, [isProcessing, onProcessingChange]);
 
   const enqueueFiles = useCallback((fileList: FileList | File[]) => {
     const incoming = Array.from(fileList).filter(
@@ -133,6 +145,7 @@ export function UploadZone({ onUploadComplete }: UploadZoneProps) {
             item.id === nextItem.id ? { ...item, status, message } : item
           )
         );
+        onUploadCompleteRef.current();
       } finally {
         processingRef.current = false;
       }
@@ -246,8 +259,8 @@ export function UploadZone({ onUploadComplete }: UploadZoneProps) {
           <span>•</span>
           <span>
             {locale === "pt"
-              ? "Extração automática de itens e impostos"
-              : "Automated line-item & tax extraction"}
+              ? "Extração automática de itens e impostos (3–6s por arquivo)"
+              : "Automated line-item & tax extraction (3–6s per file)"}
           </span>
         </div>
       </div>
@@ -269,6 +282,27 @@ export function UploadZone({ onUploadComplete }: UploadZoneProps) {
               </button>
             )}
           </div>
+
+          {isProcessing && (
+            <div className="overflow-hidden rounded-xl border border-blue-200/80 bg-blue-50/70 px-3.5 py-2.5 dark:border-blue-500/30 dark:bg-blue-950/35">
+              <div className="flex items-center justify-between text-xs font-medium text-blue-800 dark:text-blue-200">
+                <span className="inline-flex items-center gap-2">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600 dark:text-blue-400" />
+                  <span>
+                    {locale === "pt"
+                      ? "Analisando estrutura do PDF com Gemini AI..."
+                      : "Analyzing PDF structure with Gemini AI..."}
+                  </span>
+                </span>
+                <span className="font-mono text-[11px] text-blue-600 dark:text-blue-300">
+                  ~3–6s
+                </span>
+              </div>
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-blue-200/70 dark:bg-blue-900/70">
+                <div className="h-full w-2/3 animate-pulse rounded-full bg-gradient-to-r from-blue-600 via-indigo-500 to-blue-400" />
+              </div>
+            </div>
+          )}
 
           <ul className="divide-y divide-slate-200/80 overflow-hidden rounded-xl border border-slate-200/90 bg-slate-50/70 dark:divide-slate-800/80 dark:border-slate-800 dark:bg-slate-950/60">
             {queue.map((item) => (
@@ -310,6 +344,8 @@ export function UploadZone({ onUploadComplete }: UploadZoneProps) {
                       ? "bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300"
                       : item.status === "forbidden" || item.status === "error"
                       ? "bg-rose-50 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300"
+                      : item.status === "uploading"
+                      ? "bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300"
                       : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
                   }`}
                 >

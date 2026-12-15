@@ -9,8 +9,6 @@ import {
   TrendingUp,
 } from "lucide-react";
 import {
-  Area,
-  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -19,15 +17,22 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import type { MetricsResponse } from "@/types/document";
+import type { DocumentRecord, MetricsResponse } from "@/types/document";
 import { useTranslation } from "@/i18n/LanguageContext";
 
 interface MetricsAndChartProps {
   metrics: MetricsResponse | null;
+  documents: DocumentRecord[];
   loading: boolean;
+  isProcessing?: boolean;
 }
 
-export function MetricsAndChart({ metrics, loading }: MetricsAndChartProps) {
+export function MetricsAndChart({
+  metrics,
+  documents,
+  loading,
+  isProcessing = false,
+}: MetricsAndChartProps) {
   const { locale, t } = useTranslation();
 
   const formatCurrency = (value: number) => {
@@ -50,31 +55,91 @@ export function MetricsAndChart({ metrics, loading }: MetricsAndChartProps) {
   };
 
   const raw = (metrics ?? {}) as Record<string, unknown>;
-  const totalVolume = Number(raw.total_amount ?? raw.total_volume ?? 0) || 0;
-  const totalDocs = Number(raw.total_documents ?? raw.total_docs ?? 0) || 0;
+
+  const processedList = documents.filter((d) => d.status === "processed");
+  const failedList = documents.filter((d) => d.status === "failed");
+  const docsSumAmount = processedList.reduce((acc, doc) => {
+    const num = Number(doc.total_amount ?? 0);
+    return acc + (Number.isFinite(num) ? num : 0);
+  }, 0);
+
+  const apiTotalSpend = Number(
+    raw.total_spend ?? raw.total_amount ?? raw.total_volume ?? 0
+  );
+  const totalVolume =
+    Number.isFinite(apiTotalSpend) && apiTotalSpend > 0
+      ? apiTotalSpend
+      : docsSumAmount;
+
+  const totalDocs =
+    Number(raw.total_documents ?? raw.total_docs ?? documents.length) || 0;
   const processedDocs =
-    Number(raw.processed_documents ?? raw.processed_docs ?? 0) || 0;
-  const failedDocs = Number(raw.failed_documents ?? raw.failed_docs ?? 0) || 0;
-  const averageTicket =
     Number(
-      raw.average_ticket ??
-        raw.average_amount ??
-        (processedDocs > 0 ? totalVolume / processedDocs : 0)
+      raw.processed_documents ?? raw.processed_docs ?? processedList.length
     ) || 0;
+  const failedDocs =
+    Number(raw.failed_documents ?? raw.failed_docs ?? failedList.length) || 0;
+
+  const apiAvg = Number(
+    raw.average_spend ?? raw.average_ticket ?? raw.average_amount ?? 0
+  );
+  const averageTicket =
+    Number.isFinite(apiAvg) && apiAvg > 0
+      ? apiAvg
+      : processedDocs > 0
+      ? totalVolume / processedDocs
+      : 0;
 
   const rawCategories = Array.isArray(raw.by_category) ? raw.by_category : [];
-  const categoryData = rawCategories.map((item: Record<string, unknown>) => ({
-    name: String(item.category ?? item.name ?? "Outros"),
-    total: Number(item.total_amount ?? item.total ?? 0) || 0,
-    count: Number(item.count ?? 0) || 0,
+  const categoryData = rawCategories.map((item: Record<string, unknown>) => {
+    const catName = String(item.category ?? item.name ?? "Outros");
+    const catTotal =
+      Number(item.total_spend ?? item.total_amount ?? item.total ?? 0) || 0;
+    const rawCount = Number(item.document_count ?? item.count ?? 0) || 0;
+    const fallbackCount = processedList.filter(
+      (d) => (d.category || "Outros") === catName
+    ).length;
+
+    return {
+      name: catName,
+      total: catTotal,
+      count: rawCount > 0 ? rawCount : fallbackCount || (catTotal > 0 ? 1 : 0),
+    };
+  });
+
+  const rawMonths = Array.isArray(raw.monthly_spend)
+    ? raw.monthly_spend
+    : Array.isArray(raw.by_month)
+    ? raw.by_month
+    : [];
+
+  let monthlyData = rawMonths.map((item: Record<string, unknown>) => ({
+    month: String(item.month ?? item.period ?? ""),
+    total:
+      Number(item.total_spend ?? item.total_amount ?? item.total ?? 0) || 0,
+    count: Number(item.document_count ?? item.count ?? 0) || 0,
   }));
 
-  const rawMonths = Array.isArray(raw.by_month) ? raw.by_month : [];
-  const monthlyData = rawMonths.map((item: Record<string, unknown>) => ({
-    month: String(item.month ?? ""),
-    total: Number(item.total_amount ?? item.total ?? 0) || 0,
-    count: Number(item.count ?? 0) || 0,
-  }));
+  if (monthlyData.length === 0 && processedList.length > 0) {
+    const byMonthMap = new Map<string, { total: number; count: number }>();
+    for (const doc of processedList) {
+      if (!doc.issue_date || doc.issue_date.length < 7) continue;
+      const monthKey = doc.issue_date.slice(0, 7);
+      const val = Number(doc.total_amount ?? 0) || 0;
+      const current = byMonthMap.get(monthKey) ?? { total: 0, count: 0 };
+      byMonthMap.set(monthKey, {
+        total: current.total + val,
+        count: current.count + 1,
+      });
+    }
+    monthlyData = Array.from(byMonthMap.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([month, data]) => ({
+        month,
+        total: data.total,
+        count: data.count,
+      }));
+  }
 
   const successRate =
     totalDocs > 0 ? Math.round((processedDocs / totalDocs) * 100) : 0;
@@ -85,10 +150,9 @@ export function MetricsAndChart({ metrics, loading }: MetricsAndChartProps) {
       ? Math.round((topCategory.total / totalVolume) * 100)
       : 0;
 
-  if (loading && !metrics) {
+  if (loading || isProcessing) {
     return (
       <section className="space-y-5">
-        {/* Skeletons Estruturados dos 4 KPIs */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {[1, 2, 3, 4].map((idx) => (
             <div
@@ -97,20 +161,19 @@ export function MetricsAndChart({ metrics, loading }: MetricsAndChartProps) {
             >
               <div className="animate-pulse">
                 <div className="flex items-center justify-between">
-                  <div className="h-3.5 w-28 rounded-md bg-slate-200/80 dark:bg-slate-800" />
-                  <div className="h-8 w-8 rounded-xl bg-slate-200/80 dark:bg-slate-800" />
+                  <div className="h-3.5 w-28 rounded-md bg-slate-200 dark:bg-slate-700/80" />
+                  <div className="h-8 w-8 rounded-xl bg-slate-200 dark:bg-slate-700/80" />
                 </div>
-                <div className="mt-4 h-7 w-36 rounded-lg bg-slate-200 dark:bg-slate-800/90" />
+                <div className="mt-4 h-7 w-36 rounded-lg bg-slate-300/90 dark:bg-slate-700" />
                 <div className="mt-3.5 flex items-center gap-2">
-                  <div className="h-3 w-12 rounded bg-slate-200/70 dark:bg-slate-800/70" />
-                  <div className="h-3 w-28 rounded bg-slate-200/70 dark:bg-slate-800/70" />
+                  <div className="h-3 w-12 rounded bg-slate-200 dark:bg-slate-800" />
+                  <div className="h-3 w-28 rounded bg-slate-200 dark:bg-slate-800" />
                 </div>
               </div>
             </div>
           ))}
         </div>
 
-        {/* Skeletons Estruturados dos 2 Graficos */}
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           {[1, 2].map((chartIdx) => (
             <div
@@ -120,23 +183,23 @@ export function MetricsAndChart({ metrics, loading }: MetricsAndChartProps) {
               <div className="animate-pulse">
                 <div className="mb-6 flex items-center justify-between">
                   <div className="space-y-2">
-                    <div className="h-4 w-40 rounded-md bg-slate-200 dark:bg-slate-800" />
-                    <div className="h-3 w-56 rounded-md bg-slate-200/70 dark:bg-slate-800/70" />
+                    <div className="h-4 w-40 rounded-md bg-slate-300/90 dark:bg-slate-700" />
+                    <div className="h-3 w-56 rounded-md bg-slate-200 dark:bg-slate-800" />
                   </div>
-                  <div className="h-5 w-5 rounded-md bg-slate-200/80 dark:bg-slate-800" />
+                  <div className="h-5 w-5 rounded-md bg-slate-200 dark:bg-slate-700/80" />
                 </div>
 
-                <div className="relative flex h-60 flex-col justify-between rounded-xl border border-slate-100 bg-slate-50/50 p-4 dark:border-slate-800/70 dark:bg-slate-900/30">
-                  <div className="border-b border-dashed border-slate-200/70 dark:border-slate-800/70" />
-                  <div className="border-b border-dashed border-slate-200/70 dark:border-slate-800/70" />
-                  <div className="border-b border-dashed border-slate-200/70 dark:border-slate-800/70" />
+                <div className="relative flex h-60 flex-col justify-between rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-900/50">
+                  <div className="border-b border-dashed border-slate-200 dark:border-slate-800" />
+                  <div className="border-b border-dashed border-slate-200 dark:border-slate-800" />
+                  <div className="border-b border-dashed border-slate-200 dark:border-slate-800" />
 
                   <div className="flex h-36 items-end justify-around gap-4 px-4 pt-4">
-                    <div className="h-20 w-10 rounded-t-lg bg-slate-200/80 dark:bg-slate-800/80" />
-                    <div className="h-32 w-10 rounded-t-lg bg-slate-200 dark:bg-slate-800" />
-                    <div className="h-24 w-10 rounded-t-lg bg-slate-200/80 dark:bg-slate-800/80" />
-                    <div className="h-36 w-10 rounded-t-lg bg-slate-200 dark:bg-slate-800" />
-                    <div className="h-16 w-10 rounded-t-lg bg-slate-200/70 dark:bg-slate-800/70" />
+                    <div className="h-20 w-10 rounded-t-lg bg-slate-300/80 dark:bg-slate-700/80" />
+                    <div className="h-32 w-10 rounded-t-lg bg-slate-300 dark:bg-slate-700" />
+                    <div className="h-24 w-10 rounded-t-lg bg-slate-300/80 dark:bg-slate-700/80" />
+                    <div className="h-36 w-10 rounded-t-lg bg-slate-300 dark:bg-slate-700" />
+                    <div className="h-16 w-10 rounded-t-lg bg-slate-300/70 dark:bg-slate-700/70" />
                   </div>
                 </div>
               </div>
@@ -310,7 +373,7 @@ export function MetricsAndChart({ metrics, loading }: MetricsAndChartProps) {
                     tickLine={false}
                     tick={{ fontSize: 11, fill: "#64748b" }}
                     interval={0}
-                    angle={-12}
+                    angle={-10}
                     textAnchor="end"
                     height={46}
                   />
@@ -372,27 +435,23 @@ export function MetricsAndChart({ metrics, loading }: MetricsAndChartProps) {
           ) : (
             <div className="h-64 w-full min-w-0">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart
+                <BarChart
                   data={monthlyData}
                   margin={{ top: 10, right: 16, left: 0, bottom: 18 }}
                 >
                   <defs>
                     <linearGradient
-                      id="monthlyAreaGradient"
+                      id="monthlyBarGradient"
                       x1="0"
                       y1="0"
                       x2="0"
                       y2="1"
                     >
-                      <stop
-                        offset="0%"
-                        stopColor="#14b8a6"
-                        stopOpacity={0.35}
-                      />
+                      <stop offset="0%" stopColor="#14b8a6" stopOpacity={0.95} />
                       <stop
                         offset="100%"
-                        stopColor="#14b8a6"
-                        stopOpacity={0.02}
+                        stopColor="#0d9488"
+                        stopOpacity={0.75}
                       />
                     </linearGradient>
                   </defs>
@@ -417,6 +476,7 @@ export function MetricsAndChart({ metrics, loading }: MetricsAndChartProps) {
                     width={62}
                   />
                   <Tooltip
+                    cursor={{ fill: "rgba(148, 163, 184, 0.08)" }}
                     formatter={(value) => [
                       formatCurrency(Number(value ?? 0)),
                       t.metrics.totalSpend,
@@ -431,21 +491,13 @@ export function MetricsAndChart({ metrics, loading }: MetricsAndChartProps) {
                     }}
                     itemStyle={{ color: "#5eead4", fontWeight: 600 }}
                   />
-                  <Area
-                    type="monotone"
+                  <Bar
                     dataKey="total"
-                    stroke="#14b8a6"
-                    strokeWidth={2.5}
-                    fill="url(#monthlyAreaGradient)"
-                    dot={{
-                      r: 4,
-                      fill: "#14b8a6",
-                      strokeWidth: 2,
-                      stroke: "#0f172a",
-                    }}
-                    activeDot={{ r: 6, fill: "#2dd4bf" }}
+                    fill="url(#monthlyBarGradient)"
+                    radius={[8, 8, 2, 2]}
+                    maxBarSize={52}
                   />
-                </AreaChart>
+                </BarChart>
               </ResponsiveContainer>
             </div>
           )}
