@@ -22,7 +22,6 @@ export default function HomePage() {
 
   const [loadingDocs, setLoadingDocs] = useState<boolean>(true);
   const [loadingMetrics, setLoadingMetrics] = useState<boolean>(true);
-  const [isUploading, setIsUploading] = useState<boolean>(false);
 
   const [search, setSearch] = useState<string>("");
   const [debouncedSearch, setDebouncedSearch] = useState<string>("");
@@ -45,12 +44,10 @@ export default function HomePage() {
 
   const fetchMetrics = useCallback(async () => {
     setLoadingMetrics(true);
-    const minDelay = new Promise((resolve) => window.setTimeout(resolve, 700));
     try {
-      const [data] = await Promise.all([getMetrics(), minDelay]);
+      const data = await getMetrics();
       setMetrics(data);
     } catch {
-      await minDelay;
       setMetrics(null);
     } finally {
       setLoadingMetrics(false);
@@ -59,20 +56,15 @@ export default function HomePage() {
 
   const fetchDocuments = useCallback(async () => {
     setLoadingDocs(true);
-    const minDelay = new Promise((resolve) => window.setTimeout(resolve, 700));
     try {
-      const [res] = await Promise.all([
-        listDocuments({
-          search: debouncedSearch || undefined,
-          start_date: startDate || undefined,
-          end_date: endDate || undefined,
-          limit: 100,
-        }),
-        minDelay,
-      ]);
+      const res = await listDocuments({
+        search: debouncedSearch || undefined,
+        start_date: startDate || undefined,
+        end_date: endDate || undefined,
+        limit: 100,
+      });
       setDocuments(res.items);
     } catch {
-      await minDelay;
       setDocuments([]);
     } finally {
       setLoadingDocs(false);
@@ -98,7 +90,6 @@ export default function HomePage() {
     const freshId = resetSession();
     setSessionId(freshId);
     setSelectedDocument(null);
-    setIsUploading(false);
     setSearch("");
     setDebouncedSearch("");
     setStartDate("");
@@ -121,24 +112,17 @@ export default function HomePage() {
         onDemoKeyChange={refreshAll}
       />
 
-      <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-7 sm:px-6 lg:px-8">
+      <main className="mx-auto w-full max-w-7xl flex-1 space-y-5 px-4 py-6 sm:px-6 lg:px-8">
         <UploadZone
           key={sessionId || "initial"}
           onUploadComplete={refreshAll}
-          onProcessingChange={setIsUploading}
         />
 
-        <MetricsAndChart
-          metrics={metrics}
-          documents={documents}
-          loading={loadingMetrics}
-          isProcessing={isUploading}
-        />
+        <MetricsAndChart metrics={metrics} loading={loadingMetrics} />
 
         <DocumentsTable
           documents={documents}
-          loading={loadingDocs || (isUploading && documents.length === 0)}
-          isProcessing={isUploading}
+          loading={loadingDocs}
           search={search}
           onSearchChange={setSearch}
           startDate={startDate}

@@ -26,7 +26,12 @@
     "statusDuplicate": "Documento já enviado nesta sessão (409)",
     "statusRateLimit": "Limite de 5 envios/min atingido. Aguarde e tente novamente (429)",
     "statusForbidden": "Chave X-Demo-Key inválida ou obrigatória (403)",
-    "statusError": "Falha ao processar arquivo"
+    "statusError": "Falha ao processar arquivo",
+    "stepValidate": "Validar PDF",
+    "stepExtract": "Ler texto",
+    "stepAnalyze": "Extrair com IA",
+    "stepSave": "Salvar",
+    "compactHint": "PDF até o limite configurado • arraste ou clique para enviar"
   },
   "metrics": {
     "totalSpend": "Volume Financeiro Total",
@@ -56,11 +61,13 @@
     "colActions": "Ações",
     "statusProcessed": "Processado",
     "statusFailed": "Falhou",
-    "viewDetails": "Ver detalhes",
+    "viewDetails": "Abrir resumo e itens da nota",
     "deleteDoc": "Excluir documento",
     "deleteConfirm": "Tem certeza que deseja excluir este documento permanentemente?",
     "emptyTitle": "Nenhum documento encontrado nesta sessão",
-    "emptySubtitle": "Faça o upload de um PDF acima ou baixe o PDF de exemplo para testar."
+    "emptySubtitle": "Faça o upload de um PDF acima ou baixe o PDF de exemplo para testar.",
+    "openDetails": "Abrir",
+    "openDetailsHint": "Clique na linha para ver o resumo financeiro, itens extraídos e JSON."
   },
   "drawer": {
     "title": "Detalhes do Documento",

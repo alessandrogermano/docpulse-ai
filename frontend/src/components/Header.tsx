@@ -1,30 +1,28 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
-  Activity,
   Check,
-  Copy,
-  Eye,
-  EyeOff,
+  FileText,
+  Globe,
   KeyRound,
   Moon,
   RotateCcw,
-  ShieldCheck,
   Sun,
+  Trash2,
+  X,
 } from "lucide-react";
 import { useTheme } from "next-themes";
-import { getDemoKey, setDemoKey } from "@/services/api";
+import { checkHealth, getDemoKey, setDemoKey } from "@/services/api";
 import { useTranslation } from "@/i18n/LanguageContext";
+
+type ApiStatus = "checking" | "online" | "offline";
 
 interface HeaderProps {
   sessionId: string;
   onResetSession: () => void;
-  onDemoKeyChange?: () => void;
+  onDemoKeyChange: () => void;
 }
-
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
 export function Header({
   sessionId,
@@ -33,276 +31,267 @@ export function Header({
 }: HeaderProps) {
   const { locale, setLocale, t } = useTranslation();
   const { resolvedTheme, setTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
 
-  const [apiOnline, setApiOnline] = useState<boolean | null>(null);
-  const [showKeyInput, setShowKeyInput] = useState(false);
-  const [keyDraft, setKeyDraft] = useState("");
-  const [hasSavedKey, setHasSavedKey] = useState(false);
-  const [revealKey, setRevealKey] = useState(false);
-  const [copiedSession, setCopiedSession] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const [apiStatus, setApiStatus] = useState<ApiStatus>("checking");
+  const [keyOpen, setKeyOpen] = useState(false);
+  const [draftKey, setDraftKey] = useState("");
+  const [hasKey, setHasKey] = useState(false);
+  const [savedFeedback, setSavedFeedback] = useState(false);
+
+  const popoverRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setMounted(true);
-    const saved = getDemoKey();
-    if (saved) {
-      setKeyDraft(saved);
-      setHasSavedKey(true);
-    }
+    const stored = getDemoKey();
+    setDraftKey(stored);
+    setHasKey(Boolean(stored));
   }, []);
 
   useEffect(() => {
     let active = true;
+
     const ping = async () => {
       try {
-        const res = await fetch(`${API_BASE_URL}/health`, {
-          cache: "no-store",
-        });
-        if (active) setApiOnline(res.ok);
+        await checkHealth();
+        if (active) setApiStatus("online");
       } catch {
-        if (active) setApiOnline(false);
+        if (active) setApiStatus("offline");
       }
     };
 
     void ping();
-    const interval = window.setInterval(() => void ping(), 30000);
+    const intervalId = window.setInterval(ping, 30000);
     return () => {
       active = false;
-      window.clearInterval(interval);
+      window.clearInterval(intervalId);
     };
   }, []);
 
+  useEffect(() => {
+    if (!keyOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        popoverRef.current &&
+        !popoverRef.current.contains(e.target as Node)
+      ) {
+        setKeyOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setKeyOpen(false);
+    };
+    window.addEventListener("mousedown", handleClickOutside);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", handleClickOutside);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [keyOpen]);
+
   const handleSaveKey = (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = keyDraft.trim();
+    const trimmed = draftKey.trim();
     setDemoKey(trimmed);
-    setHasSavedKey(Boolean(trimmed));
-    setShowKeyInput(false);
-    onDemoKeyChange?.();
+    setHasKey(Boolean(trimmed));
+    setSavedFeedback(true);
+    onDemoKeyChange();
+    window.setTimeout(() => {
+      setSavedFeedback(false);
+      setKeyOpen(false);
+    }, 650);
   };
 
   const handleClearKey = () => {
+    setDraftKey("");
     setDemoKey("");
-    setKeyDraft("");
-    setHasSavedKey(false);
-    onDemoKeyChange?.();
+    setHasKey(false);
+    onDemoKeyChange();
   };
 
-  const handleCopySession = async () => {
-    if (!sessionId) return;
-    try {
-      await navigator.clipboard.writeText(sessionId);
-      setCopiedSession(true);
-      window.setTimeout(() => setCopiedSession(false), 1800);
-    } catch {
-      // Ignora erro de clipboard
+  const handleReset = () => {
+    if (window.confirm(t.header.newSessionConfirm)) {
+      onResetSession();
     }
   };
 
-  const isDark = mounted && resolvedTheme === "dark";
+  const shortSession = sessionId ? sessionId.slice(0, 8) : "--------";
+  const statusDotClass =
+    apiStatus === "online"
+      ? "bg-accent"
+      : apiStatus === "offline"
+      ? "bg-danger"
+      : "bg-muted";
+  const statusLabel =
+    apiStatus === "online"
+      ? t.header.apiOnline
+      : apiStatus === "offline"
+      ? t.header.apiOffline
+      : t.header.apiChecking;
 
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/80 backdrop-blur-xl dark:border-slate-800/80 dark:bg-[#070d1b]/80">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6 lg:px-8">
-        {/* Identidade e Status da API */}
-        <div className="flex items-center gap-3.5">
-          <div className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 via-blue-600 to-indigo-600 text-white shadow-md shadow-blue-600/25 ring-1 ring-white/20">
-            <Activity className="h-5 w-5" />
+    <header className="sticky top-0 z-30 border-b border-subtle bg-surface/95 backdrop-blur-sm">
+      <div className="mx-auto flex w-full max-w-7xl flex-col gap-3 px-4 py-3 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
+        {/* Identidade */}
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-accent-border bg-accent-soft text-accent">
+            <FileText className="h-4 w-4" strokeWidth={2} />
           </div>
-
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2.5">
-              <span className="text-base font-bold tracking-tight text-slate-900 dark:text-white">
+              <h1 className="truncate text-sm font-bold tracking-tight text-primary sm:text-base">
                 DocPulse AI
-              </span>
-
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ring-1 transition ${
-                  apiOnline === true
-                    ? "bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-500/30"
-                    : apiOnline === false
-                    ? "bg-rose-50 text-rose-700 ring-rose-600/20 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-500/30"
-                    : "bg-slate-100 text-slate-600 ring-slate-300/60 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700"
-                }`}
-              >
-                <span className="relative flex h-2 w-2">
-                  {apiOnline === true && (
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                  )}
-                  <span
-                    className={`relative inline-flex h-2 w-2 rounded-full ${
-                      apiOnline === true
-                        ? "bg-emerald-500"
-                        : apiOnline === false
-                        ? "bg-rose-500"
-                        : "bg-slate-400"
-                    }`}
-                  />
-                </span>
-                <span>
-                  {apiOnline === false
-                    ? "API Offline"
-                    : t.header.apiOnline}
-                </span>
+              </h1>
+              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-subtle bg-canvas px-2 py-0.5 text-[11px] font-medium text-secondary">
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 rounded-full ${statusDotClass}`}
+                />
+                <span>{statusLabel}</span>
               </span>
             </div>
-
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {t.header.subtitle}
-            </p>
+            <p className="truncate text-xs text-muted">{t.header.subtitle}</p>
           </div>
         </div>
 
-        {/* Controles da Sessao, Chave Demo, Idioma e Tema */}
+        {/* Controles */}
         <div className="flex flex-wrap items-center gap-2">
-          {/* Pill de Sessao */}
-          <button
-            type="button"
-            onClick={handleCopySession}
-            title={
-              locale === "pt"
-                ? "Copiar ID completo da sessão"
-                : "Copy full session ID"
-            }
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-slate-50/90 px-3 py-1.5 text-xs text-slate-600 transition hover:border-slate-300 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-300 dark:hover:border-slate-700 dark:hover:bg-slate-800"
+          <span
+            title={`${t.header.sessionActive}: ${sessionId}`}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-subtle bg-canvas px-2.5 py-1.5 font-mono text-[11px] text-secondary"
           >
-            <span className="text-slate-400 dark:text-slate-500">
+            <span className="font-sans text-[11px] text-muted">
               {t.header.sessionActive}:
             </span>
-            <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
-              {sessionId ? sessionId.slice(0, 8) : "--------"}
-            </span>
-            {copiedSession ? (
-              <Check className="h-3.5 w-3.5 text-emerald-500" />
-            ) : (
-              <Copy className="h-3 w-3 text-slate-400" />
-            )}
-          </button>
+            <span className="font-medium text-primary">{shortSession}</span>
+          </span>
 
-          {/* Botao Chave Demo */}
+          {/* Chave Demo */}
+          <div className="relative" ref={popoverRef}>
+            <button
+              type="button"
+              onClick={() => setKeyOpen((prev) => !prev)}
+              aria-expanded={keyOpen}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                hasKey
+                  ? "border-accent-border bg-accent-soft text-accent"
+                  : "border-subtle bg-surface text-secondary hover:bg-surface-muted hover:text-primary"
+              }`}
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              <span>{t.header.demoKey}</span>
+              {hasKey && (
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 rounded-full bg-accent"
+                />
+              )}
+            </button>
+
+            {keyOpen && (
+              <form
+                onSubmit={handleSaveKey}
+                className="absolute left-0 z-40 mt-2 w-72 rounded-xl border border-subtle bg-surface p-3.5 shadow-lg sm:left-auto sm:right-0"
+              >
+                <div className="mb-2.5 flex items-center justify-between">
+                  <label
+                    htmlFor="docpulse-demo-key"
+                    className="text-xs font-semibold text-primary"
+                  >
+                    {t.header.demoKey}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setKeyOpen(false)}
+                    aria-label="Fechar"
+                    className="rounded-md p-1 text-muted hover:bg-surface-muted hover:text-primary"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <input
+                  id="docpulse-demo-key"
+                  type="password"
+                  value={draftKey}
+                  onChange={(e) => setDraftKey(e.target.value)}
+                  placeholder={t.header.demoKeyPlaceholder}
+                  autoFocus
+                  className="w-full rounded-lg border border-subtle bg-canvas px-3 py-2 font-mono text-xs text-primary placeholder:font-sans placeholder:text-muted focus:border-accent focus:outline-none"
+                />
+
+                <div className="mt-3 flex items-center justify-between gap-2">
+                  {hasKey ? (
+                    <button
+                      type="button"
+                      onClick={handleClearKey}
+                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-muted transition hover:bg-danger-soft hover:text-danger"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>{locale === "pt" ? "Limpar" : "Clear"}</span>
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-accent-hover dark:text-[#0e0f11]"
+                  >
+                    {savedFeedback ? (
+                      <>
+                        <Check className="h-3.5 w-3.5" />
+                        <span>{locale === "pt" ? "Salva" : "Saved"}</span>
+                      </>
+                    ) : (
+                      <span>{t.header.saveKey}</span>
+                    )}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+
           <button
             type="button"
-            onClick={() => setShowKeyInput((prev) => !prev)}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
-              hasSavedKey
-                ? "border-blue-300 bg-blue-50/90 text-blue-700 shadow-xs dark:border-blue-500/40 dark:bg-blue-950/60 dark:text-blue-300"
-                : "border-slate-200/90 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-            }`}
+            onClick={handleReset}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-subtle bg-surface px-2.5 py-1.5 text-xs font-medium text-secondary transition hover:bg-surface-muted hover:text-primary"
           >
-            {hasSavedKey ? (
-              <ShieldCheck className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-            ) : (
-              <KeyRound className="h-3.5 w-3.5 text-slate-400" />
-            )}
-            <span>{t.header.demoKey}</span>
-          </button>
-
-          {/* Botao Nova Sessao */}
-          <button
-            type="button"
-            onClick={onResetSession}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 active:scale-[0.99] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-          >
-            <RotateCcw className="h-3.5 w-3.5 text-slate-400" />
+            <RotateCcw className="h-3.5 w-3.5" />
             <span>{t.header.newSession}</span>
           </button>
 
-          {/* Seletor de Idioma */}
-          <div className="inline-flex rounded-xl border border-slate-200/90 bg-slate-100/80 p-0.5 dark:border-slate-800 dark:bg-slate-900">
-            <button
-              type="button"
-              onClick={() => setLocale("pt")}
-              className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                locale === "pt"
-                  ? "bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white"
-                  : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
-              }`}
-            >
-              PT
-            </button>
-            <button
-              type="button"
-              onClick={() => setLocale("en")}
-              className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                locale === "en"
-                  ? "bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white"
-                  : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
-              }`}
-            >
-              EN
-            </button>
-          </div>
-
-          {/* Alternador de Tema */}
           <button
             type="button"
-            onClick={() => setTheme(isDark ? "light" : "dark")}
-            aria-label={t.header.toggleTheme}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200/90 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-amber-400 dark:hover:bg-slate-800"
+            onClick={() => setLocale(locale === "pt" ? "en" : "pt")}
+            aria-label={locale === "pt" ? "Switch to English" : "Mudar para Português"}
+            className="inline-flex items-center gap-1 rounded-lg border border-subtle bg-surface px-2.5 py-1.5 text-xs font-semibold text-secondary transition hover:bg-surface-muted hover:text-primary"
           >
-            {isDark ? (
-              <Sun className="h-4 w-4" />
+            <Globe className="h-3.5 w-3.5 text-muted" />
+            <span>{locale.toUpperCase()}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setTheme(resolvedTheme === "dark" ? "light" : "dark")
+            }
+            aria-label={t.header.toggleTheme}
+            title={t.header.toggleTheme}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-subtle bg-surface text-secondary transition hover:bg-surface-muted hover:text-primary"
+          >
+            {mounted ? (
+              resolvedTheme === "dark" ? (
+                <Sun className="h-3.5 w-3.5" />
+              ) : (
+                <Moon className="h-3.5 w-3.5" />
+              )
             ) : (
-              <Moon className="h-4 w-4" />
+              <span className="h-3.5 w-3.5" />
             )}
           </button>
         </div>
       </div>
-
-      {/* Gaveta expansivel da Chave Demo */}
-      {showKeyInput && (
-        <div className="border-t border-slate-200/80 bg-slate-50/90 px-4 py-3 dark:border-slate-800/80 dark:bg-slate-900/90 sm:px-6 lg:px-8">
-          <form
-            onSubmit={handleSaveKey}
-            className="mx-auto flex max-w-7xl flex-col items-stretch justify-end gap-2 sm:flex-row sm:items-center"
-          >
-            <span className="text-xs text-slate-500 dark:text-slate-400 sm:mr-auto">
-              {locale === "pt"
-                ? "Chave de acesso para operações de envio e exclusão (cabeçalho X-Demo-Key):"
-                : "Access key required for upload and delete operations (X-Demo-Key header):"}
-            </span>
-
-            <div className="relative flex-1 sm:max-w-xs">
-              <input
-                type={revealKey ? "text" : "password"}
-                value={keyDraft}
-                onChange={(e) => setKeyDraft(e.target.value)}
-                placeholder={t.header.demoKeyPlaceholder}
-                className="w-full rounded-xl border border-slate-300 bg-white py-1.5 pr-9 pl-3 font-mono text-xs text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-              />
-              <button
-                type="button"
-                onClick={() => setRevealKey((prev) => !prev)}
-                className="absolute top-1/2 right-2.5 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-              >
-                {revealKey ? (
-                  <EyeOff className="h-3.5 w-3.5" />
-                ) : (
-                  <Eye className="h-3.5 w-3.5" />
-                )}
-              </button>
-            </div>
-
-            <div className="flex items-center gap-2">
-              {hasSavedKey && (
-                <button
-                  type="button"
-                  onClick={handleClearKey}
-                  className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-                >
-                  {locale === "pt" ? "Remover" : "Clear"}
-                </button>
-              )}
-              <button
-                type="submit"
-                className="rounded-xl bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-blue-500"
-              >
-                {t.header.saveKey}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
     </header>
   );
 }

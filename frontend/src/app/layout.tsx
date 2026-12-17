@@ -6,27 +6,29 @@ import "./globals.css";
 
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
-  variable: "--font-sans",
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-jakarta",
   display: "swap",
 });
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
-  variable: "--font-mono",
+  weight: ["400", "500", "600"],
+  variable: "--font-jetbrains",
   display: "swap",
 });
 
 export const metadata: Metadata = {
   title: "DocPulse AI | Inteligência Documental & Financeira",
   description:
-    "Plataforma de extração estruturada e análise financeira de notas fiscais e faturas em PDF com IA.",
+    "Extração estruturada e análise financeira de notas fiscais e faturas em PDF.",
   manifest: "/manifest.json",
 };
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f8fafc" },
-    { media: "(prefers-color-scheme: dark)", color: "#020617" },
+    { media: "(prefers-color-scheme: light)", color: "#f3f2ef" },
+    { media: "(prefers-color-scheme: dark)", color: "#0e0f11" },
   ],
 };
 
@@ -41,12 +43,7 @@ export default function RootLayout({
       suppressHydrationWarning
       className={`${plusJakarta.variable} ${jetbrainsMono.variable}`}
     >
-      <body className="min-h-screen bg-slate-50 text-slate-900 selection:bg-blue-600/20 selection:text-blue-900 dark:bg-[#050914] dark:text-slate-100 dark:selection:bg-blue-500/30 dark:selection:text-blue-200">
-        {/* Brilho ambiental sutil no topo */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none fixed inset-x-0 top-0 -z-10 h-[420px] bg-[radial-gradient(ellipse_80%_60%_at_50%_-20%,rgba(37,99,235,0.12),transparent)] dark:bg-[radial-gradient(ellipse_80%_60%_at_50%_-20%,rgba(59,130,246,0.18),transparent)]"
-        />
+      <body className="min-h-screen bg-canvas font-sans text-primary antialiased selection:bg-accent-soft selection:text-accent">
         <ThemeProvider
           attribute="class"
           defaultTheme="system"

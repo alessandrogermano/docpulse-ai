@@ -2,45 +2,121 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-@layer base {
-  :root {
-    color-scheme: light;
-  }
+:root {
+  --bg-canvas: #f3f2ef;
+  --bg-surface: #fbfaf8;
+  --bg-surface-muted: #ebeae5;
+  --border-subtle: #dfddd6;
+  --border-strong: #c9c6bc;
+  --text-primary: #18181b;
+  --text-secondary: #52524e;
+  --text-muted: #71716a;
+  --accent: #047857;
+  --accent-hover: #065f46;
+  --accent-soft: rgba(4, 120, 87, 0.08);
+  --accent-border: rgba(4, 120, 87, 0.24);
+  --danger: #be123c;
+  --danger-soft: rgba(190, 18, 60, 0.08);
+  --chart-grid: #dfddd6;
+  --chart-tick: #71716a;
+  --background: var(--bg-canvas);
+  --foreground: var(--text-primary);
+}
 
-  .dark {
-    color-scheme: dark;
-  }
+.dark {
+  --bg-canvas: #0e0f11;
+  --bg-surface: #15171a;
+  --bg-surface-muted: #1d2024;
+  --border-subtle: #262a30;
+  --border-strong: #343942;
+  --text-primary: #f2f1ee;
+  --text-secondary: #a1a19b;
+  --text-muted: #787872;
+  --accent: #10b981;
+  --accent-hover: #34d399;
+  --accent-soft: rgba(16, 185, 129, 0.12);
+  --accent-border: rgba(16, 185, 129, 0.28);
+  --danger: #fb7185;
+  --danger-soft: rgba(251, 113, 133, 0.12);
+  --chart-grid: #262a30;
+  --chart-tick: #8c8c86;
+  --background: var(--bg-canvas);
+  --foreground: var(--text-primary);
+}
 
-  body {
-    font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-  }
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-surface-muted: var(--bg-surface-muted);
+  --color-subtle: var(--border-subtle);
+  --color-strong: var(--border-strong);
+  --color-primary: var(--text-primary);
+  --color-secondary: var(--text-secondary);
+  --color-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-border: var(--accent-border);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
 
-  code, pre, .font-mono {
-    font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  }
+html {
+  color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  text-rendering: optimizeLegibility;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Scrollbar sutil */
-::-webkit-scrollbar {
+/* Foco acessivel usando apenas a cor dominante */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Scrollbar discreta */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+*::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
-::-webkit-scrollbar-track {
+*::-webkit-scrollbar-track {
   background: transparent;
 }
 
-::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.35);
+*::-webkit-scrollbar-thumb {
+  background-color: var(--border-strong);
   border-radius: 9999px;
 }
 
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.55);
+/* Movimento com proposito: usado exclusivamente enquanto a IA processa um PDF */
+@keyframes signal-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+.animate-signal-bar {
+  animation: signal-indeterminate 1.4s ease-in-out infinite;
 }

@@ -26,7 +26,12 @@
     "statusDuplicate": "Document already uploaded in this session (409)",
     "statusRateLimit": "Rate limit of 5 uploads/min reached. Wait and retry (429)",
     "statusForbidden": "Invalid or missing X-Demo-Key (403)",
-    "statusError": "Failed to process file"
+    "statusError": "Failed to process file",
+    "stepValidate": "Validate PDF",
+    "stepExtract": "Read text",
+    "stepAnalyze": "AI Extract",
+    "stepSave": "Save",
+    "compactHint": "PDF within configured limit • drag or click to upload"
   },
   "metrics": {
     "totalSpend": "Total Financial Volume",
@@ -56,11 +61,13 @@
     "colActions": "Actions",
     "statusProcessed": "Processed",
     "statusFailed": "Failed",
-    "viewDetails": "View details",
+    "viewDetails": "Open invoice summary and items",
     "deleteDoc": "Delete document",
     "deleteConfirm": "Are you sure you want to permanently delete this document?",
     "emptyTitle": "No documents found in this session",
-    "emptySubtitle": "Upload a PDF above or download the sample PDF to test."
+    "emptySubtitle": "Upload a PDF above or download the sample PDF to test.",
+    "openDetails": "Open",
+    "openDetailsHint": "Click a row to inspect financial summary, extracted items, and JSON."
   },
   "drawer": {
     "title": "Document Details",
