@@ -39,7 +39,7 @@
     "processedCount": "Processed",
     "failedCount": "Failed",
     "averageTicket": "Average Ticket",
-    "chartByCategory": "Spend by Category",
+    "chartByCategory": "Spend by category",
     "chartMonthly": "Monthly Expense Evolution",
     "noChartData": "Upload PDF invoices to visualize financial analytics.",
     "docsUnit": "docs"

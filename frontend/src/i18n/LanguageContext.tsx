@@ -32,6 +32,14 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  useEffect(() => {
+    document.title =
+      locale === "pt"
+        ? "DocPulse AI \u2014 Auditoria"
+        : "DocPulse AI \u2014 Audit";
+    document.documentElement.lang = locale === "pt" ? "pt-BR" : "en";
+  }, [locale]);
+
   const setLocale = (next: Locale) => {
     setLocaleState(next);
     window.localStorage.setItem(LANG_STORAGE_KEY, next);

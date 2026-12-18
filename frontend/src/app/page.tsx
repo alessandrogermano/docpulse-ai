@@ -2,9 +2,10 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { Header } from "@/components/Header";
-import { UploadZone } from "@/components/UploadZone";
-import { MetricsAndChart } from "@/components/MetricsAndChart";
+import { HeroDesk } from "@/components/HeroDesk";
+import { InsightsStage } from "@/components/InsightsStage";
 import { DocumentsTable } from "@/components/DocumentsTable";
+import { ArchitectureStrip } from "@/components/ArchitectureStrip";
 import { DocumentDetailDrawer } from "@/components/DocumentDetailDrawer";
 import {
   deleteDocument,
@@ -13,23 +14,32 @@ import {
   listDocuments,
   resetSession,
 } from "@/services/api";
-import type { DocumentRecord, MetricsResponse } from "@/types/document";
+import type {
+  DocumentRecord,
+  DocumentStatus,
+  MetricsResponse,
+} from "@/types/document";
 
 export default function HomePage() {
-  const [sessionId, setSessionId] = useState<string>("");
-  const [documents, setDocuments] = useState<DocumentRecord[]>([]);
-  const [metrics, setMetrics] = useState<MetricsResponse | null>(null);
+  const [sessionId, setSessionId] = useState("");
+  const [allDocuments, setAllDocuments] = useState([] as DocumentRecord[]);
+  const [documents, setDocuments] = useState([] as DocumentRecord[]);
+  const [metrics, setMetrics] = useState(null as MetricsResponse | null);
 
-  const [loadingDocs, setLoadingDocs] = useState<boolean>(true);
-  const [loadingMetrics, setLoadingMetrics] = useState<boolean>(true);
+  const [loadingDocs, setLoadingDocs] = useState(true);
+  const [loadingMetrics, setLoadingMetrics] = useState(true);
 
-  const [search, setSearch] = useState<string>("");
-  const [debouncedSearch, setDebouncedSearch] = useState<string>("");
-  const [startDate, setStartDate] = useState<string>("");
-  const [endDate, setEndDate] = useState<string>("");
+  const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState("");
+  const [statusFilter, setStatusFilter] = useState("" as DocumentStatus | "");
+  const [highlightArchive, setHighlightArchive] = useState(false);
 
-  const [selectedDocument, setSelectedDocument] =
-    useState<DocumentRecord | null>(null);
+  const [selectedDocument, setSelectedDocument] = useState(
+    null as DocumentRecord | null
+  );
 
   useEffect(() => {
     setSessionId(getSessionId());
@@ -38,17 +48,22 @@ export default function HomePage() {
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedSearch(search);
-    }, 300);
+    }, 260);
     return () => window.clearTimeout(timer);
   }, [search]);
 
-  const fetchMetrics = useCallback(async () => {
+  const fetchMetricsAndSummary = useCallback(async () => {
     setLoadingMetrics(true);
     try {
-      const data = await getMetrics();
-      setMetrics(data);
+      const [m, fullList] = await Promise.all([
+        getMetrics(),
+        listDocuments({ limit: 100 }),
+      ]);
+      setMetrics(m);
+      setAllDocuments(fullList.items);
     } catch {
       setMetrics(null);
+      setAllDocuments([]);
     } finally {
       setLoadingMetrics(false);
     }
@@ -61,6 +76,8 @@ export default function HomePage() {
         search: debouncedSearch || undefined,
         start_date: startDate || undefined,
         end_date: endDate || undefined,
+        category: selectedCategory || undefined,
+        status: statusFilter ? statusFilter : undefined,
         limit: 100,
       });
       setDocuments(res.items);
@@ -69,22 +86,34 @@ export default function HomePage() {
     } finally {
       setLoadingDocs(false);
     }
-  }, [debouncedSearch, startDate, endDate]);
+  }, [debouncedSearch, startDate, endDate, selectedCategory, statusFilter]);
 
   const refreshAll = useCallback(() => {
-    void fetchMetrics();
+    void fetchMetricsAndSummary();
     void fetchDocuments();
-  }, [fetchMetrics, fetchDocuments]);
+  }, [fetchMetricsAndSummary, fetchDocuments]);
 
   useEffect(() => {
     if (!sessionId) return;
-    void fetchMetrics();
-  }, [sessionId, fetchMetrics]);
+    void fetchMetricsAndSummary();
+  }, [sessionId, fetchMetricsAndSummary]);
 
   useEffect(() => {
     if (!sessionId) return;
     void fetchDocuments();
   }, [sessionId, fetchDocuments]);
+
+  const handleClearAndScrollArchive = useCallback(() => {
+    setSearch("");
+    setDebouncedSearch("");
+    setStartDate("");
+    setEndDate("");
+    setSelectedCategory("");
+    setStatusFilter("");
+    document.getElementById("arquivo")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setHighlightArchive(true);
+    window.setTimeout(() => setHighlightArchive(false), 1500);
+  }, []);
 
   const handleResetSession = () => {
     const freshId = resetSession();
@@ -94,6 +123,8 @@ export default function HomePage() {
     setDebouncedSearch("");
     setStartDate("");
     setEndDate("");
+    setSelectedCategory("");
+    setStatusFilter("");
   };
 
   const handleDeleteDocument = async (id: string) => {
@@ -104,6 +135,14 @@ export default function HomePage() {
     refreshAll();
   };
 
+  const totalCount = metrics?.total_documents ?? allDocuments.length;
+  const processedCount =
+    metrics?.processed_documents ??
+    allDocuments.filter((d) => d.status === "processed").length;
+  const failedCount =
+    metrics?.failed_documents ??
+    allDocuments.filter((d) => d.status === "failed").length;
+
   return (
     <div className="flex min-h-screen flex-col">
       <Header
@@ -112,16 +151,30 @@ export default function HomePage() {
         onDemoKeyChange={refreshAll}
       />
 
-      <main className="mx-auto w-full max-w-7xl flex-1 space-y-5 px-4 py-6 sm:px-6 lg:px-8">
-        <UploadZone
-          key={sessionId || "initial"}
+      <main className="flex-1">
+        <HeroDesk
+          documents={allDocuments}
+          sessionId={sessionId}
           onUploadComplete={refreshAll}
+          onOpenDocument={setSelectedDocument}
         />
 
-        <MetricsAndChart metrics={metrics} loading={loadingMetrics} />
+        <InsightsStage
+          metrics={metrics}
+          allDocuments={allDocuments}
+          selectedCategory={selectedCategory}
+          onSelectCategory={setSelectedCategory}
+          onFilterVendor={(vendor) => setSearch(vendor)}
+          onClearFilters={handleClearAndScrollArchive}
+          onOpenDocument={setSelectedDocument}
+          loading={loadingMetrics}
+        />
 
         <DocumentsTable
           documents={documents}
+          totalCount={totalCount}
+          processedCount={processedCount}
+          failedCount={failedCount}
           loading={loadingDocs}
           search={search}
           onSearchChange={setSearch}
@@ -129,10 +182,17 @@ export default function HomePage() {
           onStartDateChange={setStartDate}
           endDate={endDate}
           onEndDateChange={setEndDate}
+          selectedCategory={selectedCategory}
+          onCategoryChange={setSelectedCategory}
+          statusFilter={statusFilter}
+          onStatusFilterChange={setStatusFilter}
+          highlightArchive={highlightArchive}
           onSelectDocument={setSelectedDocument}
           onDeleteDocument={handleDeleteDocument}
         />
       </main>
+
+      <ArchitectureStrip />
 
       <DocumentDetailDrawer
         documentId={selectedDocument?.id ?? null}
