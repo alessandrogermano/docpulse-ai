@@ -69,6 +69,8 @@ export interface HealthResponse {
   status: string;
   database: string;
   environment: string;
+  demo_key_required?: boolean;
+  daily_upload_limit?: number;
 }
 
 export interface DocumentFilters {

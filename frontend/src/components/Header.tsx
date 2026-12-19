@@ -1,28 +1,26 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
-import {
-  Check,
-  FileText,
-  Globe,
-  KeyRound,
-  Moon,
-  RotateCcw,
-  Sun,
-  Trash2,
-  X,
-} from "lucide-react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTheme } from "next-themes";
+import {
+  CheckTickIcon,
+  CloseCrossIcon,
+  KeyVaultIcon,
+  MoonCrescentIcon,
+  PulseMark,
+  RefreshArcIcon,
+  SunDiskIcon,
+} from "@/components/BrandIcons";
 import { checkHealth, getDemoKey, setDemoKey } from "@/services/api";
 import { useTranslation } from "@/i18n/LanguageContext";
-
-type ApiStatus = "checking" | "online" | "offline";
 
 interface HeaderProps {
   sessionId: string;
   onResetSession: () => void;
   onDemoKeyChange: () => void;
 }
+
+type ApiStatus = "checking" | "online" | "offline";
 
 export function Header({
   sessionId,
@@ -31,267 +29,285 @@ export function Header({
 }: HeaderProps) {
   const { locale, setLocale, t } = useTranslation();
   const { resolvedTheme, setTheme } = useTheme();
+  const tx = (pt: string, en: string) => (locale === "pt" ? pt : en);
 
   const [mounted, setMounted] = useState(false);
   const [apiStatus, setApiStatus] = useState<ApiStatus>("checking");
-  const [keyOpen, setKeyOpen] = useState(false);
-  const [draftKey, setDraftKey] = useState("");
-  const [hasKey, setHasKey] = useState(false);
+  const [demoKeyRequired, setDemoKeyRequired] = useState(false);
+  const [popoverOpen, setPopoverOpen] = useState(false);
+  const [demoKeyInput, setDemoKeyInput] = useState("");
+  const [hasDemoKey, setHasDemoKey] = useState(false);
   const [savedFeedback, setSavedFeedback] = useState(false);
-
   const popoverRef = useRef<HTMLDivElement | null>(null);
+
+  const runHealthCheck = useCallback(async () => {
+    try {
+      const health = await checkHealth();
+      setDemoKeyRequired(Boolean(health.demo_key_required));
+      setApiStatus("online");
+    } catch {
+      setApiStatus("offline");
+    }
+  }, []);
 
   useEffect(() => {
     setMounted(true);
-    const stored = getDemoKey();
-    setDraftKey(stored);
-    setHasKey(Boolean(stored));
-  }, []);
+    const saved = getDemoKey();
+    setDemoKeyInput(saved);
+    setHasDemoKey(Boolean(saved));
+    void runHealthCheck();
+
+    const interval = window.setInterval(() => {
+      void runHealthCheck();
+    }, 30000);
+    return () => window.clearInterval(interval);
+  }, [runHealthCheck]);
 
   useEffect(() => {
-    let active = true;
-
-    const ping = async () => {
-      try {
-        await checkHealth();
-        if (active) setApiStatus("online");
-      } catch {
-        if (active) setApiStatus("offline");
-      }
-    };
-
-    void ping();
-    const intervalId = window.setInterval(ping, 30000);
-    return () => {
-      active = false;
-      window.clearInterval(intervalId);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!keyOpen) return;
-    const handleClickOutside = (e: MouseEvent) => {
-      if (
-        popoverRef.current &&
-        !popoverRef.current.contains(e.target as Node)
-      ) {
-        setKeyOpen(false);
-      }
-    };
+    if (!popoverOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setKeyOpen(false);
+      if (e.key === "Escape") setPopoverOpen(false);
     };
-    window.addEventListener("mousedown", handleClickOutside);
+    const handleClickOutside = (e: MouseEvent) => {
+      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
+        setPopoverOpen(false);
+      }
+    };
     window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("mousedown", handleClickOutside);
     return () => {
-      window.removeEventListener("mousedown", handleClickOutside);
       window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("mousedown", handleClickOutside);
     };
-  }, [keyOpen]);
+  }, [popoverOpen]);
 
-  const handleSaveKey = (e: React.FormEvent) => {
+  const handleSaveDemoKey = (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = draftKey.trim();
+    const trimmed = demoKeyInput.trim();
     setDemoKey(trimmed);
-    setHasKey(Boolean(trimmed));
+    setHasDemoKey(Boolean(trimmed));
     setSavedFeedback(true);
     onDemoKeyChange();
     window.setTimeout(() => {
       setSavedFeedback(false);
-      setKeyOpen(false);
+      setPopoverOpen(false);
     }, 650);
   };
 
-  const handleClearKey = () => {
-    setDraftKey("");
+  const handleClearDemoKey = () => {
     setDemoKey("");
-    setHasKey(false);
+    setDemoKeyInput("");
+    setHasDemoKey(false);
     onDemoKeyChange();
   };
 
-  const handleReset = () => {
+  const handleNewSession = () => {
     if (window.confirm(t.header.newSessionConfirm)) {
       onResetSession();
     }
   };
 
-  const shortSession = sessionId ? sessionId.slice(0, 8) : "--------";
-  const statusDotClass =
-    apiStatus === "online"
-      ? "bg-accent"
-      : apiStatus === "offline"
-      ? "bg-danger"
-      : "bg-muted";
-  const statusLabel =
+  const statusText =
     apiStatus === "online"
       ? t.header.apiOnline
       : apiStatus === "offline"
-      ? t.header.apiOffline
-      : t.header.apiChecking;
+        ? t.header.apiOffline
+        : t.header.apiChecking;
+
+  const statusDotClass =
+    apiStatus === "online"
+      ? "bg-status-ok"
+      : apiStatus === "offline"
+        ? "bg-danger"
+        : "bg-warning";
+
+  const shortSession = sessionId ? sessionId.slice(0, 8) : "--------";
+  const isDark = mounted && resolvedTheme === "dark";
 
   return (
-    <header className="sticky top-0 z-30 border-b border-subtle bg-surface/95 backdrop-blur-sm">
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-3 px-4 py-3 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
-        {/* Identidade */}
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-accent-border bg-accent-soft text-accent">
-            <FileText className="h-4 w-4" strokeWidth={2} />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2.5">
-              <h1 className="truncate text-sm font-bold tracking-tight text-primary sm:text-base">
-                DocPulse AI
-              </h1>
-              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-subtle bg-canvas px-2 py-0.5 text-[11px] font-medium text-secondary">
-                <span
-                  aria-hidden="true"
-                  className={`h-1.5 w-1.5 rounded-full ${statusDotClass}`}
-                />
-                <span>{statusLabel}</span>
+    <div className="sticky top-0 z-30 px-3 pt-3 sm:px-6 lg:px-8">
+      <header className="dp-header mx-auto flex h-14 w-full max-w-[1360px] items-center justify-between gap-3 rounded-full px-3.5 sm:px-5">
+        <div className="flex min-w-0 items-center gap-5">
+          <a href="#mesa" className="group flex shrink-0 items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-kraft-soft transition-transform duration-200 group-hover:scale-105">
+              <PulseMark className="h-4.5 w-4.5 text-primary" />
+            </div>
+            <div className="leading-none">
+              <span className="block font-display text-[15px] font-bold tracking-[-0.02em] text-primary">
+                DocPulse
+              </span>
+              <span className="hidden font-mono text-[9px] uppercase tracking-[0.12em] text-muted sm:block">
+                {tx("AUDITORIA FISCAL", "INVOICE AUDIT DESK")}
               </span>
             </div>
-            <p className="truncate text-xs text-muted">{t.header.subtitle}</p>
-          </div>
+          </a>
+
+          <nav
+            aria-label={tx("Se\u00e7\u00f5es", "Sections")}
+            className="hidden items-center gap-1 rounded-full border border-subtle bg-surface/85 p-1 text-[12px] font-medium text-secondary lg:flex"
+          >
+            <a
+              href="#mesa"
+              className="rounded-full px-3 py-1 transition-colors hover:bg-kraft-soft hover:text-primary"
+            >
+              {tx("Mesa", "Desk")}
+            </a>
+            <a
+              href="#analise"
+              className="rounded-full px-3 py-1 transition-colors hover:bg-kraft-soft hover:text-primary"
+            >
+              {tx("An\u00e1lise", "Insights")}
+            </a>
+            <a
+              href="#arquivo"
+              className="rounded-full px-3 py-1 transition-colors hover:bg-kraft-soft hover:text-primary"
+            >
+              {tx("Arquivo", "Archive")}
+            </a>
+            <a
+              href="#arquitetura"
+              className="rounded-full px-3 py-1 transition-colors hover:bg-kraft-soft hover:text-primary"
+            >
+              {tx("Arquitetura", "Architecture")}
+            </a>
+          </nav>
         </div>
 
-        {/* Controles */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <span
+            className="hidden items-center gap-1.5 rounded-full border border-subtle bg-surface/90 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.06em] text-secondary xl:inline-flex"
             title={`${t.header.sessionActive}: ${sessionId}`}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-subtle bg-canvas px-2.5 py-1.5 font-mono text-[11px] text-secondary"
           >
-            <span className="font-sans text-[11px] text-muted">
-              {t.header.sessionActive}:
-            </span>
-            <span className="font-medium text-primary">{shortSession}</span>
+            <span className={`h-1.5 w-1.5 rounded-full ${statusDotClass}`} />
+            <span>{statusText}</span>
+            <span className="text-muted">{"\u00b7"}</span>
+            <span className="font-semibold text-primary">#{shortSession}</span>
           </span>
 
-          {/* Chave Demo */}
-          <div className="relative" ref={popoverRef}>
+          {(demoKeyRequired || hasDemoKey) && (<div className="relative" ref={popoverRef}>
             <button
               type="button"
-              onClick={() => setKeyOpen((prev) => !prev)}
-              aria-expanded={keyOpen}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-                hasKey
+              onClick={() => setPopoverOpen((prev) => !prev)}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${
+                hasDemoKey
                   ? "border-accent-border bg-accent-soft text-accent"
-                  : "border-subtle bg-surface text-secondary hover:bg-surface-muted hover:text-primary"
+                  : "border-subtle bg-surface/90 text-secondary hover:border-strong hover:text-primary"
               }`}
             >
-              <KeyRound className="h-3.5 w-3.5" />
-              <span>{t.header.demoKey}</span>
-              {hasKey && (
-                <span
-                  aria-hidden="true"
-                  className="h-1.5 w-1.5 rounded-full bg-accent"
-                />
-              )}
+              <KeyVaultIcon className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{t.header.demoKey}</span>
             </button>
 
-            {keyOpen && (
-              <form
-                onSubmit={handleSaveKey}
-                className="absolute left-0 z-40 mt-2 w-72 rounded-xl border border-subtle bg-surface p-3.5 shadow-lg sm:left-auto sm:right-0"
-              >
-                <div className="mb-2.5 flex items-center justify-between">
-                  <label
-                    htmlFor="docpulse-demo-key"
-                    className="text-xs font-semibold text-primary"
-                  >
+            {popoverOpen && (
+              <div className="dp-surface dp-fade-enter absolute right-0 z-40 mt-2.5 w-72 rounded-2xl p-4">
+                <div className="mb-3 flex items-center justify-between">
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">
                     {t.header.demoKey}
-                  </label>
+                  </span>
                   <button
                     type="button"
-                    onClick={() => setKeyOpen(false)}
-                    aria-label="Fechar"
-                    className="rounded-md p-1 text-muted hover:bg-surface-muted hover:text-primary"
+                    onClick={() => setPopoverOpen(false)}
+                    aria-label={tx("Fechar", "Close")}
+                    className="rounded-full p-1 text-muted hover:bg-surface-muted hover:text-primary"
                   >
-                    <X className="h-3.5 w-3.5" />
+                    <CloseCrossIcon className="h-3.5 w-3.5" />
                   </button>
                 </div>
 
-                <input
-                  id="docpulse-demo-key"
-                  type="password"
-                  value={draftKey}
-                  onChange={(e) => setDraftKey(e.target.value)}
-                  placeholder={t.header.demoKeyPlaceholder}
-                  autoFocus
-                  className="w-full rounded-lg border border-subtle bg-canvas px-3 py-2 font-mono text-xs text-primary placeholder:font-sans placeholder:text-muted focus:border-accent focus:outline-none"
-                />
-
-                <div className="mt-3 flex items-center justify-between gap-2">
-                  {hasKey ? (
+                <form onSubmit={handleSaveDemoKey} className="space-y-3">
+                  <input
+                    type="password"
+                    value={demoKeyInput}
+                    onChange={(e) => setDemoKeyInput(e.target.value)}
+                    placeholder={t.header.demoKeyPlaceholder}
+                    className="w-full rounded-xl border border-subtle bg-surface-paper px-3 py-2 font-mono text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none"
+                  />
+                  <div className="flex items-center gap-2">
                     <button
-                      type="button"
-                      onClick={handleClearKey}
-                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-muted transition hover:bg-danger-soft hover:text-danger"
+                      type="submit"
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-accent px-3 py-2 text-xs font-semibold text-accent-ink transition-colors hover:bg-accent-hover"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span>{locale === "pt" ? "Limpar" : "Clear"}</span>
+                      {savedFeedback ? (
+                        <>
+                          <CheckTickIcon className="h-3.5 w-3.5" />
+                          <span>{tx("Salvo", "Saved")}</span>
+                        </>
+                      ) : (
+                        <span>{t.header.saveKey}</span>
+                      )}
                     </button>
-                  ) : (
-                    <span />
-                  )}
-
-                  <button
-                    type="submit"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-accent-hover dark:text-[#0e0f11]"
-                  >
-                    {savedFeedback ? (
-                      <>
-                        <Check className="h-3.5 w-3.5" />
-                        <span>{locale === "pt" ? "Salva" : "Saved"}</span>
-                      </>
-                    ) : (
-                      <span>{t.header.saveKey}</span>
+                    {hasDemoKey && (
+                      <button
+                        type="button"
+                        onClick={handleClearDemoKey}
+                        className="rounded-full border border-subtle px-3 py-2 text-xs font-medium text-secondary transition-colors hover:border-danger-border hover:bg-danger-soft hover:text-danger"
+                      >
+                        {tx("Limpar", "Clear")}
+                      </button>
                     )}
-                  </button>
-                </div>
-              </form>
+                  </div>
+                </form>
+              </div>
             )}
+          </div>)}
+          <button
+            type="button"
+            onClick={handleNewSession}
+            title={t.header.newSession}
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-subtle bg-surface/90 px-3 text-xs font-medium text-secondary transition-colors hover:border-strong hover:text-primary"
+          >
+            <RefreshArcIcon className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">{t.header.newSession}</span>
+          </button>
+
+          <div
+            className="inline-flex h-8 items-center rounded-full border border-subtle bg-surface/90 p-0.5 font-mono text-[10px] font-semibold"
+            role="group"
+            aria-label={tx("Idioma", "Language")}
+          >
+            <button
+              type="button"
+              onClick={() => setLocale("pt")}
+              className={`rounded-full px-2.5 py-1 transition-colors ${
+                locale === "pt"
+                  ? "bg-espresso text-espresso-ink shadow-sm"
+                  : "text-muted hover:text-primary"
+              }`}
+            >
+              PT
+            </button>
+            <button
+              type="button"
+              onClick={() => setLocale("en")}
+              className={`rounded-full px-2.5 py-1 transition-colors ${
+                locale === "en"
+                  ? "bg-espresso text-espresso-ink shadow-sm"
+                  : "text-muted hover:text-primary"
+              }`}
+            >
+              EN
+            </button>
           </div>
 
           <button
             type="button"
-            onClick={handleReset}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-subtle bg-surface px-2.5 py-1.5 text-xs font-medium text-secondary transition hover:bg-surface-muted hover:text-primary"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span>{t.header.newSession}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setLocale(locale === "pt" ? "en" : "pt")}
-            aria-label={locale === "pt" ? "Switch to English" : "Mudar para Português"}
-            className="inline-flex items-center gap-1 rounded-lg border border-subtle bg-surface px-2.5 py-1.5 text-xs font-semibold text-secondary transition hover:bg-surface-muted hover:text-primary"
-          >
-            <Globe className="h-3.5 w-3.5 text-muted" />
-            <span>{locale.toUpperCase()}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              setTheme(resolvedTheme === "dark" ? "light" : "dark")
-            }
-            aria-label={t.header.toggleTheme}
+            onClick={() => setTheme(isDark ? "light" : "dark")}
             title={t.header.toggleTheme}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-subtle bg-surface text-secondary transition hover:bg-surface-muted hover:text-primary"
+            aria-label={t.header.toggleTheme}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-subtle bg-surface/90 text-secondary transition-colors hover:border-strong hover:text-primary"
           >
             {mounted ? (
-              resolvedTheme === "dark" ? (
-                <Sun className="h-3.5 w-3.5" />
+              isDark ? (
+                <SunDiskIcon className="h-4 w-4" />
               ) : (
-                <Moon className="h-3.5 w-3.5" />
+                <MoonCrescentIcon className="h-4 w-4" />
               )
             ) : (
-              <span className="h-3.5 w-3.5" />
+              <span className="h-4 w-4" />
             )}
           </button>
         </div>
-      </div>
-    </header>
+      </header>
+    </div>
   );
 }

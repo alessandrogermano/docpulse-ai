@@ -14,7 +14,12 @@ from app.api.documents import router as documents_router
 from app.core.config import get_settings
 from app.core.database import ensure_document_schema, get_db
 from app.core.observability import RequestIDMiddleware
-from app.security import SecurityHeadersMiddleware, limiter, rate_limit_handler
+from app.security import (
+    SecurityHeadersMiddleware,
+    is_demo_key_required,
+    limiter,
+    rate_limit_handler,
+)
 
 _BASE_DIR = Path(__file__).resolve().parents[1]
 load_dotenv(_BASE_DIR.parent / ".env", override=False)
@@ -47,8 +52,8 @@ async def lifespan(fastapi_app: FastAPI):
 
 app = FastAPI(
     title=settings.APP_NAME,
-    description="API para extração estruturada de notas fiscais e faturas em PDF.",
-    version="0.1.0",
+    description="API para extração estruturada de notas fiscais, faturas e comprovantes (PDF, imagens, DOCX, XML e TXT).",
+    version="0.2.0",
     lifespan=lifespan,
 )
 
@@ -69,7 +74,7 @@ app.include_router(documents_router)
 
 
 @app.get("/health", tags=["Health"])
-def health_check(db: Session = Depends(get_db)) -> dict[str, str]:
+def health_check(db: Session = Depends(get_db)) -> dict[str, str | bool]:
     try:
         db.execute(text("SELECT 1"))
     except Exception as exc:
@@ -79,4 +84,9 @@ def health_check(db: Session = Depends(get_db)) -> dict[str, str]:
             detail="Banco de dados indisponível.",
         ) from exc
 
-    return {"status": "ok", "database": "connected", "environment": settings.APP_ENV}
+    return {
+        "status": "ok",
+        "database": "connected",
+        "environment": settings.APP_ENV,
+        "demo_key_required": is_demo_key_required(),
+    }

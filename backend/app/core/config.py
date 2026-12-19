@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     DEBUG: bool = True
     LOG_LEVEL: str = "INFO"
     MAX_UPLOAD_SIZE_MB: int = 10
+    DAILY_UPLOAD_LIMIT: int = 30
+    DEMO_ACCESS_KEY: str = ""
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     DATABASE_URL: str = (
@@ -28,7 +30,11 @@ class Settings(BaseSettings):
     )
 
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MODEL: str = "gemini-3.1-flash-lite"
+    GEMINI_FALLBACK_MODELS: str = (
+        "gemini-3.5-flash-lite,gemini-3-flash-preview,gemini-4-helium"
+    )
+    AI_MAX_CONCURRENCY: int = Field(default=2, ge=1, le=10)
 
     STORAGE_BACKEND: Literal["local", "s3"] = "local"
     LOCAL_UPLOAD_DIR: str = "./uploads"
@@ -57,6 +63,17 @@ class Settings(BaseSettings):
     @property
     def max_upload_size_bytes(self) -> int:
         return self.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+
+    @property
+    def gemini_model_candidates(self) -> list[str]:
+        candidates: list[str] = []
+        seen: set[str] = set()
+        for raw in [self.GEMINI_MODEL, *self.GEMINI_FALLBACK_MODELS.split(",")]:
+            model = raw.strip()
+            if model and model not in seen:
+                seen.add(model)
+                candidates.append(model)
+        return candidates
 
 
 @lru_cache
