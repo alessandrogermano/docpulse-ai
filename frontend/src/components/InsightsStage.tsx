@@ -335,7 +335,7 @@ export function InsightsStage({
 
   if (loading && !metrics) {
     return (
-      <section id="analise" className="relative z-10 mx-auto w-full max-w-[1360px] px-3 py-10 sm:px-6 lg:px-8">
+      <section id="analise" className="relative z-10 mx-auto w-full max-w-[1360px] scroll-mt-24 px-3 py-10 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           <div className="h-32 animate-pulse rounded-3xl bg-surface lg:col-span-4" />
           <div className="h-32 animate-pulse rounded-3xl bg-surface lg:col-span-8" />
@@ -346,8 +346,7 @@ export function InsightsStage({
 
   return (
     <section
-      id="analise"
-      className="relative z-10 mx-auto w-full max-w-[1360px] px-3 py-10 sm:px-6 lg:px-8"
+      id="analise" className="relative z-10 mx-auto w-full max-w-[1360px] scroll-mt-24 px-3 py-10 sm:px-6 lg:px-8"
     >
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -362,7 +361,7 @@ export function InsightsStage({
           </p>
         </div>
         {data.reconciledDocs > 0 && (
-          <span className="inline-flex w-fit items-center gap-2 rounded-full border border-status-ok-border bg-status-ok-soft px-3.5 py-1.5 font-mono text-[11px] font-semibold text-status-ok">
+          <span className="inline-flex w-fit items-center gap-2 rounded-full border border-subtle bg-surface-paper px-3.5 py-1.5 font-mono text-[11px] font-semibold text-primary dark:border-status-ok-border dark:bg-status-ok-soft dark:text-status-ok">
             <span className="h-2 w-2 rounded-full bg-status-ok" />
             {data.reconciledDocs}/{data.processedDocs}{" "}
             {tx("notas com soma conferida", "invoices verified")}

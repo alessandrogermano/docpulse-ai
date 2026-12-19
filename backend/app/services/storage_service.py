@@ -9,6 +9,17 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from app.core.config import get_settings
 
+_ALLOWED_STORAGE_EXTENSIONS = {
+    ".pdf",
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".webp",
+    ".docx",
+    ".xml",
+    ".txt",
+}
+
 
 class StorageError(Exception):
     pass
@@ -23,8 +34,9 @@ class StorageService(Protocol):
 def _build_safe_key(filename: str) -> str:
     base_name = Path(filename).name
     sanitized = re.sub(r"[^A-Za-z0-9._-]", "_", base_name)
-    if not sanitized.lower().endswith(".pdf"):
-        sanitized = f"{sanitized}.pdf"
+    suffix = Path(sanitized).suffix.lower()
+    if suffix not in _ALLOWED_STORAGE_EXTENSIONS:
+        sanitized = f"{sanitized}.bin"
     return f"invoices/{uuid.uuid4().hex}_{sanitized}"
 
 

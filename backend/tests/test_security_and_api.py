@@ -4,6 +4,7 @@ from io import BytesIO
 from unittest.mock import MagicMock
 from uuid import uuid4
 
+import docx
 from google.genai import errors as genai_errors
 from reportlab.pdfgen import canvas
 
@@ -20,6 +21,28 @@ def _make_valid_pdf_bytes(text: str = "Nota Fiscal NF-2026-001 Emissor Cloud Ltd
     pdf = canvas.Canvas(buffer, pdfVersion=(1, 4))
     pdf.drawString(72, 720, text)
     pdf.save()
+    return buffer.getvalue()
+
+
+def _make_scanned_pdf_bytes() -> bytes:
+    buffer = BytesIO()
+    pdf = canvas.Canvas(buffer, pdfVersion=(1, 4))
+    pdf.rect(72, 620, 200, 80, stroke=1, fill=0)
+    pdf.showPage()
+    pdf.save()
+    return buffer.getvalue()
+
+
+def _make_valid_docx_bytes() -> bytes:
+    buffer = BytesIO()
+    word_doc = docx.Document()
+    word_doc.add_paragraph("Fatura de Serviços Cloud - Nimbus Cloud Brasil Ltda.")
+    table = word_doc.add_table(rows=2, cols=2)
+    table.cell(0, 0).text = "Descrição"
+    table.cell(0, 1).text = "Valor"
+    table.cell(1, 0).text = "Cluster Gerenciado"
+    table.cell(1, 1).text = "R$ 250,00"
+    word_doc.save(buffer)
     return buffer.getvalue()
 
 
@@ -49,6 +72,7 @@ def test_health_check_and_request_id_header(client):
     data = response.json()
     assert data["status"] == "ok"
     assert data["database"] == "connected"
+    assert data["demo_key_required"] is False
     assert response.headers.get("x-request-id")
 
     custom_id = "req-trace-12345"
@@ -82,27 +106,72 @@ def test_security_headers_and_cors(client):
     assert blocked.headers.get("access-control-allow-origin") is None
 
 
-def test_upload_rejects_invalid_extension_fake_pdf_and_bad_session(client):
-    txt_response = client.post(
+def test_upload_rejects_invalid_extension_fake_files_and_bad_session(client):
+    exe_response = client.post(
         "/api/documents/upload",
-        files={"file": ("nota.txt", b"conteudo qualquer", "text/plain")},
+        files={"file": ("payload.exe", b"MZfake", "application/octet-stream")},
     )
-    assert txt_response.status_code == 400
+    assert exe_response.status_code == 400
 
-    fake_pdf_response = client.post(
+    xlsx_response = client.post(
+        "/api/documents/upload",
+        files={
+            "file": (
+                "planilha.xlsx",
+                b"PK\x03\x04fake",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+    )
+    assert xlsx_response.status_code == 400
+
+    fake_pdf = client.post(
         "/api/documents/upload",
         files={"file": ("falsa.pdf", b"nao-e-um-pdf-real", "application/pdf")},
     )
-    assert fake_pdf_response.status_code == 400
+    assert fake_pdf.status_code == 400
+
+    fake_png = client.post(
+        "/api/documents/upload",
+        files={"file": ("falsa.png", b"nao-e-um-png-real", "image/png")},
+    )
+    assert fake_png.status_code == 400
+
+    fake_docx = client.post(
+        "/api/documents/upload",
+        files={
+            "file": (
+                "falso.docx",
+                b"nao-e-um-docx-real",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+    )
+    assert fake_docx.status_code == 400
 
     bad_session = client.get("/api/documents", headers={"X-Session-ID": "abc"})
     assert bad_session.status_code == 400
 
 
+def test_upload_xml_xxe_blocked_returns_400(client):
+    malicious_xml = (
+        b'<?xml version="1.0" encoding="UTF-8"?>'
+        b'<!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>'
+        b"<NFe><emit><xNome>&xxe;</xNome></emit></NFe>"
+    )
+    response = client.post(
+        "/api/documents/upload",
+        files={"file": ("ataque.xml", malicious_xml, "application/xml")},
+    )
+    assert response.status_code == 400
+    assert "DTD/ENTITY" in response.json()["detail"]
+
+
 def test_demo_access_key_protects_upload_and_delete(client, monkeypatch):
     monkeypatch.setenv("DEMO_ACCESS_KEY", "super-secret-demo-key")
-    pdf_bytes = _make_valid_pdf_bytes()
+    assert client.get("/health").json()["demo_key_required"] is True
 
+    pdf_bytes = _make_valid_pdf_bytes()
     upload_unauth = client.post(
         "/api/documents/upload",
         files={"file": ("nota.pdf", pdf_bytes, "application/pdf")},
@@ -145,6 +214,105 @@ def test_upload_valid_pdf_with_mocked_gemini_returns_201(client, monkeypatch, fa
     assert len(body["extracted_items"]) == 1
     assert body["status"] == "processed"
     assert body["storage_key"] in fake_storage.files
+
+
+def test_upload_txt_xml_docx_and_image_return_201(client, monkeypatch, fake_db):
+    captured_texts: list[str] = []
+    captured_media: list[tuple[bytes, str]] = []
+
+    def _mock_text(raw_text: str):
+        captured_texts.append(raw_text)
+        return _sample_extraction()
+
+    def _mock_media(media_bytes: bytes, mime_type: str):
+        captured_media.append((media_bytes, mime_type))
+        return _sample_extraction()
+
+    monkeypatch.setattr("app.api.documents.extract_invoice_data", _mock_text)
+    monkeypatch.setattr("app.api.documents.extract_invoice_data_from_media", _mock_media)
+
+    txt_resp = client.post(
+        "/api/documents/upload",
+        files={"file": ("extrato.txt", b"Fatura Nimbus Cloud Brasil R$ 250,00", "text/plain")},
+    )
+    assert txt_resp.status_code == 201
+    txt_dl = client.get(f"/api/documents/{txt_resp.json()['id']}/file")
+    assert txt_dl.headers["content-type"].startswith("text/plain")
+
+    nfe_xml = (
+        b'<?xml version="1.0" encoding="UTF-8"?>'
+        b'<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe">'
+        b"<NFe><infNFe><emit><CNPJ>12345678000190</CNPJ><xNome>Nimbus Cloud</xNome></emit>"
+        b"<total><ICMSTot><vNF>250.00</vNF></ICMSTot></total></infNFe>"
+        b"<Signature><SignatureValue>SEGREDO_BASE64</SignatureValue></Signature>"
+        b"</NFe></nfeProc>"
+    )
+    xml_resp = client.post(
+        "/api/documents/upload",
+        files={"file": ("nfe_001.xml", nfe_xml, "application/xml")},
+    )
+    assert xml_resp.status_code == 201
+    assert any("Nimbus Cloud" in txt and "SEGREDO_BASE64" not in txt for txt in captured_texts)
+
+    docx_resp = client.post(
+        "/api/documents/upload",
+        files={
+            "file": (
+                "fatura.docx",
+                _make_valid_docx_bytes(),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+    )
+    assert docx_resp.status_code == 201
+    assert any("Cluster Gerenciado" in txt for txt in captured_texts)
+
+    png_bytes = b"\x89PNG\r\n\x1a\n" + (b"\x00" * 32)
+    img_resp = client.post(
+        "/api/documents/upload",
+        files={"file": ("recibo.png", png_bytes, "image/png")},
+    )
+    assert img_resp.status_code == 201
+    assert captured_media == [(png_bytes, "image/png")]
+    img_dl = client.get(f"/api/documents/{img_resp.json()['id']}/file")
+    assert img_dl.headers["content-type"] == "image/png"
+
+
+def test_upload_scanned_pdf_falls_back_to_multimodal(client, monkeypatch):
+    called_media: list[str] = []
+
+    def _mock_media(_bytes: bytes, mime_type: str):
+        called_media.append(mime_type)
+        return _sample_extraction("PDF Escaneado OK")
+
+    monkeypatch.setattr("app.api.documents.extract_invoice_data_from_media", _mock_media)
+
+    resp = client.post(
+        "/api/documents/upload",
+        files={"file": ("escaneado.pdf", _make_scanned_pdf_bytes(), "application/pdf")},
+    )
+    assert resp.status_code == 201
+    assert resp.json()["issuer_name"] == "PDF Escaneado OK"
+    assert called_media == ["application/pdf"]
+
+
+def test_daily_upload_limit_returns_429(client, monkeypatch):
+    monkeypatch.setenv("DAILY_UPLOAD_LIMIT", "2")
+    monkeypatch.setattr("app.api.documents.extract_invoice_data", lambda _text: _sample_extraction())
+
+    for idx in range(2):
+        resp = client.post(
+            "/api/documents/upload",
+            files={"file": (f"nota_{idx}.pdf", _make_valid_pdf_bytes(f"Nota Fiscal Quota Diaria {idx}"), "application/pdf")},
+        )
+        assert resp.status_code == 201
+
+    blocked = client.post(
+        "/api/documents/upload",
+        files={"file": ("nota_extra.pdf", _make_valid_pdf_bytes("Quota Extra"), "application/pdf")},
+    )
+    assert blocked.status_code == 429
+    assert "diário" in blocked.json()["detail"].lower()
 
 
 def test_duplicate_upload_same_session_returns_409_and_allows_other_session(client, monkeypatch):
@@ -212,7 +380,6 @@ def test_session_isolation_across_list_download_metrics_and_delete(client, monke
     assert upload_a.status_code == 201
     doc_id = upload_a.json()["id"]
 
-    # Listagem e métricas isoladas
     list_a = client.get("/api/documents", headers=session_a).json()
     list_b = client.get("/api/documents", headers=session_b).json()
     assert list_a["total"] == 1
@@ -225,7 +392,6 @@ def test_session_isolation_across_list_download_metrics_and_delete(client, monke
     assert metrics_b["processed_documents"] == 0
     assert Decimal(metrics_b["total_spend"]) == Decimal("0.00")
 
-    # Valet Key download autorizado apenas para a sessão dona
     download_ok = client.get(f"/api/documents/{doc_id}/file", headers=session_a)
     assert download_ok.status_code == 200
     assert download_ok.headers["content-type"] == "application/pdf"
@@ -234,7 +400,6 @@ def test_session_isolation_across_list_download_metrics_and_delete(client, monke
     download_denied = client.get(f"/api/documents/{doc_id}/file", headers=session_b)
     assert download_denied.status_code == 404
 
-    # Exclusão isolada
     delete_denied = client.delete(f"/api/documents/{doc_id}", headers=session_b)
     assert delete_denied.status_code == 404
 

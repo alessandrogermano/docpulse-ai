@@ -109,9 +109,20 @@ function formatDateLocal(
   return locale === "pt" ? `${dd}/${mm}/${yyyy}` : `${yyyy}-${mm}-${dd}`;
 }
 
-function escapeCsvCell(value: unknown): string {
-  const text = value === null || value === undefined ? "" : String(value);
+function escapeCsvCell(value: unknown, isNumeric = false): string {
+  let text = value === null || value === undefined ? "" : String(value);
+  if (!isNumeric && /^[\s\t\r]*[=+\-@\t\r]/.test(text)) {
+    text = `'${text}`;
+  }
   return `"${text.replace(/"/g, '""')}"`;
+}
+
+function formatCsvNumber(val: string | number | null | undefined, locale: "pt" | "en", keepRawQty = false): string {
+  if (val === null || val === undefined || val === "") return "";
+  const num = Number(val);
+  if (!Number.isFinite(num)) return String(val);
+  const str = keepRawQty && Number.isInteger(num) ? String(num) : keepRawQty ? String(num) : num.toFixed(2);
+  return locale === "pt" ? str.replace(".", ",") : str;
 }
 
 export function DocumentsTable({
@@ -141,6 +152,8 @@ export function DocumentsTable({
   const [viewMode, setViewMode] = useState<"table" | "cards">("table");
   const [armedDeleteId, setArmedDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [csvMenuOpen, setCsvMenuOpen] = useState(false);
+  const csvMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!armedDeleteId) return;
@@ -180,6 +193,24 @@ export function DocumentsTable({
     }
   };
 
+  useEffect(() => {
+    if (!csvMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCsvMenuOpen(false);
+    };
+    const onClick = (e: MouseEvent) => {
+      if (csvMenuRef.current && !csvMenuRef.current.contains(e.target as Node)) {
+        setCsvMenuOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mousedown", onClick);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mousedown", onClick);
+    };
+  }, [csvMenuOpen]);
+
   const hasFilters = Boolean(
     search.trim() || startDate || endDate || selectedCategory || statusFilter
   );
@@ -207,50 +238,86 @@ export function DocumentsTable({
     }
   };
 
-  const exportCsv = () => {
-    if (documents.length === 0) return;
-    const headers = [
-      "id",
-      "filename",
-      "issuer_name",
-      "issuer_tax_id",
-      "invoice_number",
-      "issue_date",
-      "category",
-      "currency",
-      "total_amount",
-      "status",
-    ];
-    const lines = [
-      headers.join(";"),
-      ...documents.map((doc) =>
-        [
-          doc.id,
-          doc.filename,
-          doc.issuer_name,
-          doc.issuer_tax_id,
-          doc.invoice_number,
-          doc.issue_date,
-          doc.category,
-          doc.currency,
-          doc.total_amount,
-          doc.status,
-        ]
-          .map(escapeCsvCell)
-          .join(";")
-      ),
-    ];
-    const blob = new Blob(["\uFEFF" + lines.join("\n")], {
+  const triggerCsvDownload = (lines: string[], filename: string) => {
+    const blob = new Blob(["\uFEFF" + lines.join("\r\n")], {
       type: "text/csv;charset=utf-8;",
     });
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `docpulse-export-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = filename;
     document.body.appendChild(link);
     link.click();
     link.remove();
     window.URL.revokeObjectURL(url);
+    setCsvMenuOpen(false);
+  };
+
+  const exportCsvSummary = () => {
+    if (documents.length === 0) return;
+    const sep = locale === "pt" ? ";" : ",";
+    const headers =
+      locale === "pt"
+        ? ["Fornecedor", "CNPJ/CPF", "Nº da Nota", "Data de Emissão", "Categoria", "Moeda", "Valor Total", "Qtd. Itens", "Status", "Arquivo Original"]
+        : ["Vendor", "Tax ID", "Invoice #", "Issue Date", "Category", "Currency", "Total Amount", "Items Count", "Status", "Source File"];
+    const lines = [
+      headers.map((h) => escapeCsvCell(h)).join(sep),
+      ...documents.map((doc) => {
+        const itemsCount = Array.isArray(doc.extracted_items) ? doc.extracted_items.length : 0;
+        const statusLabel = doc.status === "processed" ? t.table.statusProcessed : t.table.statusFailed;
+        return [
+          escapeCsvCell(doc.issuer_name || ""),
+          escapeCsvCell(doc.issuer_tax_id || ""),
+          escapeCsvCell(doc.invoice_number || ""),
+          escapeCsvCell(formatDateLocal(doc.issue_date, locale)),
+          escapeCsvCell(doc.category || ""),
+          escapeCsvCell(doc.currency || "BRL"),
+          escapeCsvCell(formatCsvNumber(doc.total_amount, locale), true),
+          escapeCsvCell(itemsCount, true),
+          escapeCsvCell(statusLabel),
+          escapeCsvCell(doc.filename || ""),
+        ].join(sep);
+      }),
+    ];
+    const stamp = new Date().toISOString().slice(0, 10);
+    const name = locale === "pt" ? `docpulse-notas-resumo-${stamp}.csv` : `docpulse-invoices-summary-${stamp}.csv`;
+    triggerCsvDownload(lines, name);
+  };
+
+  const exportCsvDetailed = () => {
+    if (documents.length === 0) return;
+    const sep = locale === "pt" ? ";" : ",";
+    const headers =
+      locale === "pt"
+        ? ["Fornecedor", "CNPJ/CPF", "Nº da Nota", "Data de Emissão", "Categoria", "Moeda", "Item", "Quantidade", "Valor Unitário", "Total do Item", "Total da Nota", "Status", "Arquivo Original"]
+        : ["Vendor", "Tax ID", "Invoice #", "Issue Date", "Category", "Currency", "Line Item", "Quantity", "Unit Price", "Item Total", "Invoice Total", "Status", "Source File"];
+    const rows: string[] = [];
+    documents.forEach((doc) => {
+      const items = Array.isArray(doc.extracted_items) && doc.extracted_items.length > 0 ? doc.extracted_items : [null];
+      const statusLabel = doc.status === "processed" ? t.table.statusProcessed : t.table.statusFailed;
+      items.forEach((item) => {
+        rows.push(
+          [
+            escapeCsvCell(doc.issuer_name || ""),
+            escapeCsvCell(doc.issuer_tax_id || ""),
+            escapeCsvCell(doc.invoice_number || ""),
+            escapeCsvCell(formatDateLocal(doc.issue_date, locale)),
+            escapeCsvCell(doc.category || ""),
+            escapeCsvCell(doc.currency || "BRL"),
+            escapeCsvCell(item?.description || ""),
+            escapeCsvCell(item ? formatCsvNumber(item.quantity, locale, true) : "", true),
+            escapeCsvCell(item ? formatCsvNumber(item.unit_price, locale) : "", true),
+            escapeCsvCell(item ? formatCsvNumber(item.total_price, locale) : "", true),
+            escapeCsvCell(formatCsvNumber(doc.total_amount, locale), true),
+            escapeCsvCell(statusLabel),
+            escapeCsvCell(doc.filename || ""),
+          ].join(sep)
+        );
+      });
+    });
+    const stamp = new Date().toISOString().slice(0, 10);
+    const name = locale === "pt" ? `docpulse-notas-itens-${stamp}.csv` : `docpulse-invoices-items-${stamp}.csv`;
+    triggerCsvDownload([headers.map((h) => escapeCsvCell(h)).join(sep), ...rows], name);
   };
 
   const exportJson = () => {
@@ -261,7 +328,8 @@ export function DocumentsTable({
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `docpulse-export-${new Date().toISOString().slice(0, 10)}.json`;
+    const stamp = new Date().toISOString().slice(0, 10);
+    link.download = locale === "pt" ? `docpulse-notas-${stamp}.json` : `docpulse-invoices-${stamp}.json`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -336,15 +404,46 @@ export function DocumentsTable({
               </button>
             </div>
 
-            <button
-              type="button"
-              disabled={documents.length === 0}
-              onClick={exportCsv}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-subtle bg-surface px-3.5 text-xs font-medium text-secondary transition-colors hover:border-strong hover:text-primary disabled:opacity-45"
-            >
-              <DownloadTrayIcon className="h-3.5 w-3.5" />
-              <span>CSV</span>
-            </button>
+            <div className="relative" ref={csvMenuRef}>
+              <button
+                type="button"
+                disabled={documents.length === 0}
+                onClick={() => setCsvMenuOpen((prev) => !prev)}
+                aria-expanded={csvMenuOpen}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-subtle bg-surface px-3.5 text-xs font-medium text-secondary transition-colors hover:border-strong hover:text-primary disabled:opacity-45"
+              >
+                <DownloadTrayIcon className="h-3.5 w-3.5" />
+                <span>CSV</span>
+              </button>
+              {csvMenuOpen && (
+                <div className="dp-surface dp-fade-enter absolute right-0 z-30 mt-2 w-60 overflow-hidden rounded-2xl p-1.5 shadow-xl">
+                  <button
+                    type="button"
+                    onClick={exportCsvSummary}
+                    className="flex w-full flex-col rounded-xl px-3 py-2 text-left transition-colors hover:bg-kraft-soft/70"
+                  >
+                    <span className="text-xs font-semibold text-primary">
+                      {tx("Resumo (1 linha/nota)", "Summary (1 row/invoice)")}
+                    </span>
+                    <span className="text-[11px] text-muted">
+                      {tx("Sem UUID · pronto para Excel", "No UUID · spreadsheet-ready")}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={exportCsvDetailed}
+                    className="flex w-full flex-col rounded-xl px-3 py-2 text-left transition-colors hover:bg-kraft-soft/70"
+                  >
+                    <span className="text-xs font-semibold text-primary">
+                      {tx("Detalhado (1 linha/item)", "Detailed (1 row/item)")}
+                    </span>
+                    <span className="text-[11px] text-muted">
+                      {tx("Inclui descrição, qtd. e total", "Includes description, qty & total")}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
             <button
               type="button"
               disabled={documents.length === 0}

@@ -43,11 +43,12 @@ interface QueueItem {
   message: string;
 }
 
-function isPdfFile(file: File): boolean {
-  return (
-    file.type === "application/pdf" ||
-    file.name.toLowerCase().endsWith(".pdf")
-  );
+const ACCEPTED_EXTENSIONS = [".pdf", ".jpg", ".jpeg", ".png", ".webp", ".docx", ".xml", ".txt"];
+
+function isSupportedFile(file: File): boolean {
+  const lower = file.name.toLowerCase();
+  if (ACCEPTED_EXTENSIONS.some((ext) => lower.endsWith(ext))) return true;
+  return ["application/pdf", "image/jpeg", "image/png", "image/webp", "application/xml", "text/xml", "text/plain"].includes(file.type);
 }
 
 function formatDateLocal(
@@ -147,7 +148,7 @@ export function HeroDesk({
 
   const steps = [
     tx("Validar", "Validate"),
-    tx("Ler PDF", "Read"),
+    tx("Ler arquivo", "Read"),
     tx("Extrair", "Extract"),
     tx("Gravar", "Save"),
   ];
@@ -162,14 +163,14 @@ export function HeroDesk({
     async (file: File) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-      if (!isPdfFile(file)) {
+      if (!isSupportedFile(file)) {
         setQueue((prev) => [
           {
             id,
             filename: file.name,
             status: "error",
             step: 0,
-            message: tx("Envie apenas arquivos PDF", "Upload PDF files only"),
+            message: tx("Use PDF, JPG, PNG, WEBP, DOCX, XML ou TXT", "Use PDF, JPG, PNG, WEBP, DOCX, XML, or TXT"),
           },
           ...prev,
         ]);
@@ -217,10 +218,7 @@ export function HeroDesk({
           } else if (err.status === 429) {
             updateItem(id, {
               status: "rate_limit",
-              message: tx(
-                "Muitos envios seguidos, aguarde (429)",
-                "Rate limit hit, wait briefly (429)"
-              ),
+              message: err.detail || tx("Limite de envios atingido (429)", "Rate limit reached (429)"),
             });
           } else if (err.status === 403 || err.status === 401) {
             updateItem(id, {
@@ -232,7 +230,7 @@ export function HeroDesk({
           } else {
             updateItem(id, {
               status: "error",
-              message: err.detail || tx("Falha ao processar PDF", "Failed to process PDF"),
+              message: err.detail || tx("Falha ao processar arquivo", "Failed to process file"),
             });
           }
         } else {
@@ -288,7 +286,7 @@ export function HeroDesk({
 
   const howItWorks = [
     {
-      badge: "PDF",
+      badge: "MULTI",
       title: tx("Leitura estruturada", "Structured extraction"),
       desc: tx(
         "Extrai fornecedor, CNPJ, itens e totais do arquivo sem digita\u00e7\u00e3o manual.",
@@ -316,7 +314,7 @@ export function HeroDesk({
   return (
     <section
       id="mesa"
-      className="relative z-10 mx-auto w-full max-w-[1360px] px-3 pt-4 pb-6 sm:px-6 lg:px-8"
+      className="relative z-10 mx-auto w-full max-w-[1360px] scroll-mt-28 px-3 pt-4 pb-6 sm:px-6 lg:px-8"
     >
       <div className="dp-hero-stage overflow-hidden rounded-[32px] px-5 pt-7 pb-6 sm:px-8 sm:pt-9 sm:pb-8 lg:px-10">
         <div className="relative z-10 mb-5 flex flex-col items-center text-center sm:mb-7">
@@ -335,7 +333,7 @@ export function HeroDesk({
             <span>
               {stackDocs.length > 0
                 ? `${documents.length} ${documents.length === 1 ? tx("nota ativa na sess\u00e3o", "active invoice in session") : tx("notas ativas na sess\u00e3o", "active invoices in session")}`
-                : tx("Mesa pronta para receber PDFs", "Desk ready for PDFs")}
+                : tx("Mesa pronta para PDF, imagem, DOCX, XML e TXT", "Desk ready for PDF, image, DOCX, XML & TXT")}
             </span>
           </p>
         </div>
@@ -389,7 +387,7 @@ export function HeroDesk({
               <input
                 ref={inputRef}
                 type="file"
-                accept="application/pdf,.pdf"
+                accept=".pdf,.jpg,.jpeg,.png,.webp,.docx,.xml,.txt,application/pdf,image/jpeg,image/png,image/webp,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/xml,text/xml,text/plain"
                 multiple
                 className="hidden"
                 onChange={(e) => handleFiles(e.target.files)}
@@ -402,8 +400,8 @@ export function HeroDesk({
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-primary">
                     {dragging
-                      ? tx("Solte o PDF para escanear", "Drop PDF to scan")
-                      : tx("Bandeja de leitura PDF", "PDF scanner tray")}
+                      ? tx("Solte o arquivo para escanear", "Drop file to scan")
+                      : tx("Bandeja multi-formato", "Multi-format tray")}
                   </p>
                   <p className="mt-0.5 flex items-start gap-1.5 text-xs text-muted">
                     <span>
@@ -431,7 +429,7 @@ export function HeroDesk({
                   onClick={() => inputRef.current?.click()}
                   className="inline-flex h-10 items-center gap-2 rounded-full bg-accent px-5 text-xs font-semibold text-accent-ink transition-all hover:bg-accent-hover active:scale-[0.98]"
                 >
-                  <span>{tx("Enviar PDF", "Upload PDF")}</span>
+                  <span>{tx("Enviar arquivo", "Upload file")}</span>
                   <ArrowRightIcon className="h-3.5 w-3.5" />
                 </button>
                 <a
@@ -603,7 +601,7 @@ export function HeroDesk({
 
                     <div className="p-5 sm:p-6">
                       {/* Area interna com altura travada para nunca deslocar setas/chips */}
-                      <div className="h-[268px] overflow-y-auto pr-1 sm:h-[248px]">
+                      <div className="dp-scroll-thin h-[268px] overflow-y-auto pr-1 sm:h-[248px]">
                         {previewMode === "card" ? (
                           <div className="space-y-4">
                             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -630,10 +628,10 @@ export function HeroDesk({
                                 <span
                                   className={`mt-0.5 inline-flex items-center gap-1 text-xs font-semibold ${
                                     activeDoc.status === "processed"
-                                      ? "text-status-ok"
+                                      ? "flex items-center gap-1.5 text-primary dark:text-status-ok"
                                       : "text-danger"
                                   }`}
-                                >
+                                ><span className={`h-1.5 w-1.5 shrink-0 rounded-full ${activeDoc.status === "processed" ? "bg-status-ok" : "bg-danger"}`} />
                                   {activeDoc.status === "processed"
                                     ? activeMatches
                                       ? tx("Soma conferida", "Totals tie out")

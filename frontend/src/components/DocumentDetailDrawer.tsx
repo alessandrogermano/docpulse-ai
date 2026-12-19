@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import {
   CheckTickIcon,
+  ChevronRightIcon,
   CloseCrossIcon,
   CodeBracesIcon,
   CopySheetsIcon,
@@ -60,6 +61,9 @@ export function DocumentDetailDrawer({
   const [copiedHash, setCopiedHash] = useState(false);
   const [wrapJson, setWrapJson] = useState(true);
   const [highlightItems, setHighlightItems] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [guideTab, setGuideTab] = useState<"curl" | "python" | "js">("curl");
+  const [copiedSnippet, setCopiedSnippet] = useState(false);
 
   useEffect(() => {
     setDoc(initialDocument);
@@ -68,6 +72,8 @@ export function DocumentDetailDrawer({
     setCopiedJson(false);
     setCopiedHash(false);
     setHighlightItems(false);
+    setGuideOpen(false);
+    setCopiedSnippet(false);
   }, [documentId, initialDocument]);
 
   useEffect(() => {
@@ -115,6 +121,7 @@ export function DocumentDetailDrawer({
     }
   };
 
+  const fileExtLabel = (doc.filename.split(".").pop() || "PDF").toUpperCase();
   const handleDownloadPdf = async () => {
     setDownloading(true);
     setDownloadError(null);
@@ -122,7 +129,7 @@ export function DocumentDetailDrawer({
       await downloadDocumentFile(doc.id, doc.filename);
     } catch (err) {
       if (err instanceof ApiError) setDownloadError(err.detail);
-      else setDownloadError(tx("Erro ao baixar PDF", "Failed to download PDF"));
+      else setDownloadError(tx("Erro ao baixar arquivo", "Failed to download file"));
     } finally {
       setDownloading(false);
     }
@@ -188,10 +195,7 @@ export function DocumentDetailDrawer({
                 {tx("Dossi\u00ea", "Invoice")}
               </span>
               <span
-                className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold ${
-                  isProcessed ? "bg-status-ok-soft text-status-ok" : "bg-danger-soft text-danger"
-                }`}
-              >
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold ${isProcessed ? "border-subtle bg-surface-paper text-primary dark:border-status-ok-border dark:bg-status-ok-soft dark:text-status-ok" : "border-danger-border bg-danger-soft text-danger"}`}><span className={`h-1.5 w-1.5 shrink-0 rounded-full ${isProcessed ? "bg-status-ok" : "bg-danger"}`} />
                 {isProcessed ? t.table.statusProcessed : t.table.statusFailed}
               </span>
               {loading && <SpinnerRing className="h-3.5 w-3.5 text-accent" />}
@@ -247,7 +251,7 @@ export function DocumentDetailDrawer({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5 sm:p-6">
+        <div className="dp-scroll-thin flex-1 overflow-y-auto p-5 sm:p-6">
           {activeTab === "executive" ? (
             <div className="space-y-6">
               {!isProcessed && ext.error_message && (
@@ -353,10 +357,7 @@ export function DocumentDetailDrawer({
 
                   {items.length > 0 && (
                     <span
-                      className={`font-mono text-[11px] font-semibold tabular-nums ${
-                        reconciled ? "text-status-ok" : "text-warning"
-                      }`}
-                    >
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${reconciled ? "border-subtle bg-surface-paper text-primary dark:border-status-ok-border dark:bg-status-ok-soft dark:text-status-ok" : "border-warning-border bg-warning-soft text-warning"}`}><span className={`h-1.5 w-1.5 shrink-0 rounded-full ${reconciled ? "bg-status-ok" : "bg-warning"}`} />
                       {tx("Soma dos itens:", "Items sum:")} {formatMoney(itemsSum, doc.currency)}
                     </span>
                   )}
@@ -410,7 +411,7 @@ export function DocumentDetailDrawer({
                   ) : (
                     <DownloadTrayIcon className="h-4 w-4" />
                   )}
-                  <span>{downloading ? t.drawer.downloadingPdf : t.drawer.downloadPdf}</span>
+                  <span>{downloading ? t.drawer.downloadingPdf : `${tx("Baixar", "Download")} ${fileExtLabel} ${tx("original", "original")}`}</span>
                 </button>
                 {downloadError && (
                   <p className="mt-2 text-center text-xs text-danger">{downloadError}</p>
@@ -462,6 +463,126 @@ export function DocumentDetailDrawer({
               </div>
 
               <JsonViewer content={jsonPretty} wrap={wrapJson} />
+
+              <div className="dp-surface overflow-hidden rounded-2xl">
+                <button
+                  type="button"
+                  onClick={() => setGuideOpen((prev) => !prev)}
+                  aria-expanded={guideOpen}
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-kraft-soft/45"
+                >
+                  <div className="min-w-0">
+                    <span className="block text-xs font-bold text-primary">
+                      {tx("Como usar este JSON?", "How to use this JSON?")}
+                    </span>
+                    <span className="block text-[11px] text-muted">
+                      {tx(
+                        "Exemplos copiáveis em cURL, Python, JavaScript e Excel/Power BI",
+                        "Copyable examples in cURL, Python, JavaScript & Excel/Power BI"
+                      )}
+                    </span>
+                  </div>
+                  <ChevronRightIcon
+                    className={`h-4 w-4 shrink-0 text-muted transition-transform ${guideOpen ? "rotate-90" : ""}`}
+                  />
+                </button>
+
+                {guideOpen && (() => {
+                  const baseUrl = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
+                  const snippets = {
+                    curl: `curl -s "${baseUrl}/api/documents/${doc.id}" \\\n  -H "X-Session-ID: ${doc.session_id}"`,
+                    python: `import requests\n\nres = requests.get(\n    "${baseUrl}/api/documents/${doc.id}",\n    headers={"X-Session-ID": "${doc.session_id}"},\n    timeout=15,\n)\ndata = res.json()\nprint(data["issuer_name"], data["total_amount"], len(data["extracted_items"]))`,
+                    js: `const res = await fetch("${baseUrl}/api/documents/${doc.id}", {\n  headers: { "X-Session-ID": "${doc.session_id}" },\n});\nconst data = await res.json();\nconsole.log(data.issuer_name, data.total_amount, data.extracted_items);`,
+                  };
+                  const activeSnippet = snippets[guideTab];
+
+                  return (
+                    <div className="space-y-4 border-t border-subtle bg-surface-paper p-4">
+                      <div>
+                        <div className="mb-2 flex items-center justify-between gap-2">
+                          <div className="inline-flex items-center rounded-full border border-subtle bg-surface p-0.5 font-mono text-[10px]">
+                            {(["curl", "python", "js"] as const).map((lang) => (
+                              <button
+                                key={lang}
+                                type="button"
+                                onClick={() => {
+                                  setGuideTab(lang);
+                                  setCopiedSnippet(false);
+                                }}
+                                className={`rounded-full px-2.5 py-1 transition-colors ${
+                                  guideTab === lang
+                                    ? "bg-espresso font-semibold text-espresso-ink"
+                                    : "text-secondary hover:text-primary"
+                                }`}
+                              >
+                                {lang === "js" ? "JavaScript" : lang === "python" ? "Python" : "cURL"}
+                              </button>
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void copyText(activeSnippet, setCopiedSnippet)}
+                            className="inline-flex items-center gap-1 rounded-full border border-subtle bg-surface px-2.5 py-1 text-[10px] font-medium text-primary hover:border-strong"
+                          >
+                            {copiedSnippet ? (
+                              <>
+                                <CheckTickIcon className="h-3 w-3 text-status-ok" />
+                                <span className="text-status-ok">{tx("Copiado", "Copied")}</span>
+                              </>
+                            ) : (
+                              <>
+                                <CopySheetsIcon className="h-3 w-3 text-muted" />
+                                <span>{tx("Copiar", "Copy")}</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                        <pre className="dp-scroll-thin overflow-x-auto rounded-xl border border-[#27303d] bg-[#0e1116] p-3 font-mono text-[11px] leading-relaxed text-[#f0d7a8]">
+                          {activeSnippet}
+                        </pre>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <div className="rounded-xl border border-subtle bg-surface p-2.5 text-[11px]">
+                          <code className="font-mono font-semibold text-accent">total_amount</code>
+                          <p className="mt-0.5 text-secondary">
+                            {tx("String decimal exata (evita erro de arredondamento float).", "Exact decimal string (avoids float rounding errors).")}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-subtle bg-surface p-2.5 text-[11px]">
+                          <code className="font-mono font-semibold text-accent">file_hash</code>
+                          <p className="mt-0.5 text-secondary">
+                            {tx("SHA-256 único para impedir duplicidade (HTTP 409).", "Unique SHA-256 used to block duplicates (HTTP 409).")}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-subtle bg-surface p-2.5 text-[11px]">
+                          <code className="font-mono font-semibold text-accent">storage_key</code>
+                          <p className="mt-0.5 text-secondary">
+                            {tx("Chave privada no storage (baixe via /file).", "Private storage key (download via /file).")}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-subtle bg-surface p-2.5 text-[11px]">
+                          <code className="font-mono font-semibold text-accent">extracted_items</code>
+                          <p className="mt-0.5 text-secondary">
+                            {tx("Array com description, quantity, unit_price e total_price.", "Array with description, quantity, unit_price, and total_price.")}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl border border-kraft-border/60 bg-kraft-soft/55 p-3 text-[11px] text-secondary">
+                        <p className="font-bold text-primary">
+                          {tx("Excel / Power BI (sem código):", "Excel / Power BI (no-code):")}
+                        </p>
+                        <ol className="mt-1 list-decimal space-y-0.5 pl-4">
+                          <li>{tx("Exporte em JSON na tabela ou copie acima e salve como .json.", "Export JSON from the table or copy above and save as .json.")}</li>
+                          <li>{tx("No Excel/Power BI: Dados > Obter Dados > Do Arquivo > Do JSON.", "In Excel/Power BI: Data > Get Data > From File > From JSON.")}</li>
+                          <li>{tx("Clique em Para a Tabela e expanda a coluna extracted_items.", "Convert to Table and expand the extracted_items column.")}</li>
+                        </ol>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
             </div>
           )}
         </div>

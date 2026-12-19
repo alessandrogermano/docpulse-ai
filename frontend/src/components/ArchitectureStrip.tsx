@@ -26,8 +26,8 @@ export function ArchitectureStrip() {
     {
       title: tx("Contrato validado (JSON)", "Validated Schema (JSON)"),
       desc: tx(
-        "A sa\u00edda da extra\u00e7\u00e3o passa por Pydantic antes de salvar, pronta para APIs/ERPs e dispon\u00edvel na aba JSON Estruturado.",
-        "Extraction output is checked with Pydantic before saving, ready for APIs/ERPs and available in the Structured JSON tab."
+        "A sa\u00edda da extra\u00e7\u00e3o passa por Pydantic antes de salvar, pronta para APIs/ERPs e dispon\u00edvel com exemplos (cURL, Python, JS e Excel) na aba JSON Estruturado.",
+        "Extraction output is checked with Pydantic before saving, ready for APIs/ERPs and available with copyable guides (cURL, Python, JS & Excel) in the Structured JSON tab."
       ),
     },
     {
@@ -42,7 +42,7 @@ export function ArchitectureStrip() {
   return (
     <footer
       id="arquitetura"
-      className="relative z-10 mx-auto mt-8 w-full max-w-[1360px] px-3 pb-10 sm:px-6 lg:px-8"
+      className="relative z-10 mx-auto mt-8 w-full max-w-[1360px] scroll-mt-24 px-3 pb-10 sm:px-6 lg:px-8"
     >
       <div className="dp-footer-kraft rounded-[32px] p-6 sm:p-8">
         <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">

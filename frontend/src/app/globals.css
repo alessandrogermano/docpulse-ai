@@ -3,6 +3,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
+  color-scheme: light;
   /* Plano 1: Mesa areia/kraft clara (inalterado) */
   --canvas: #e8dfcf;
   /* Plano 3: Papel marfim para cards e tabelas */
@@ -47,12 +48,13 @@
   --bar-secondary: #b9976c;
   --shadow-soft: 0 16px 36px -22px rgba(35, 27, 18, 0.20), 0 3px 10px -6px rgba(35, 27, 18, 0.10);
   --shadow-float: 0 26px 56px -24px rgba(35, 27, 18, 0.26), 0 8px 20px -10px rgba(35, 27, 18, 0.12);
-  --header-bg: rgba(232, 223, 207, 0.92);
+  --header-bg: rgba(232, 223, 207, 0.96);
   --watermark: rgba(35, 30, 26, 0.16);
 }
 
 /* Tema escuro: Grafite Neutro + Esmeralda unico (sem bege) */
 .dark {
+  color-scheme: dark;
   --canvas: #0d0e11;
   --surface: #14171d;
   --surface-paper: #191d25;
@@ -89,7 +91,7 @@
   --bar-secondary: #475569;
   --shadow-soft: 0 22px 46px -22px rgba(0, 0, 0, 0.65);
   --shadow-float: 0 32px 68px -22px rgba(0, 0, 0, 0.80);
-  --header-bg: rgba(13, 14, 17, 0.92);
+  --header-bg: rgba(13, 14, 17, 0.96);
   --watermark: rgba(242, 243, 245, 0.16);
 }
 
@@ -137,6 +139,7 @@
     background-color: var(--canvas);
     color: var(--text-primary);
     scroll-behavior: smooth;
+    scroll-padding-top: 6rem;
     text-rendering: optimizeLegibility;
   }
 
@@ -229,10 +232,10 @@
 
 .dp-wordmark-hero {
   color: var(--watermark);
-  background: linear-gradient(180deg, rgba(35, 30, 26, 0.34) 0%, rgba(35, 30, 26, 0.10) 100%);
+  background: linear-gradient(180deg, rgba(35, 30, 26, 0.74) 0%, rgba(158, 83, 39, 0.42) 100%);
   -webkit-background-clip: text;
   background-clip: text;
-  -webkit-text-fill-color: transparent;
+  -webkit-text-fill-color: transparent; filter: drop-shadow(0 1px 0 rgba(255, 250, 240, 0.42));
   user-select: none;
 }
 
@@ -240,7 +243,7 @@
   background: linear-gradient(180deg, rgba(242, 243, 245, 0.34) 0%, rgba(242, 243, 245, 0.09) 100%);
   -webkit-background-clip: text;
   background-clip: text;
-  -webkit-text-fill-color: transparent;
+  -webkit-text-fill-color: transparent; filter: none;
 }
 
 .dp-surface {
@@ -444,4 +447,25 @@
   html {
     scroll-behavior: auto;
   }
+}
+.dp-scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+.dp-scroll-thin::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.dp-scroll-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
+.dp-scroll-thin::-webkit-scrollbar-thumb {
+  background-color: var(--border-strong);
+  border-radius: 9999px;
+}
+.dark .dp-scroll-thin {
+  scrollbar-color: #323946 transparent;
+}
+.dark .dp-scroll-thin::-webkit-scrollbar-thumb {
+  background-color: #323946;
 }

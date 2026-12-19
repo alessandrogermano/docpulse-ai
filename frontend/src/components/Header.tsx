@@ -33,6 +33,7 @@ export function Header({
 
   const [mounted, setMounted] = useState(false);
   const [apiStatus, setApiStatus] = useState<ApiStatus>("checking");
+  const [demoKeyRequired, setDemoKeyRequired] = useState(false);
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [demoKeyInput, setDemoKeyInput] = useState("");
   const [hasDemoKey, setHasDemoKey] = useState(false);
@@ -41,7 +42,8 @@ export function Header({
 
   const runHealthCheck = useCallback(async () => {
     try {
-      await checkHealth();
+      const health = await checkHealth();
+      setDemoKeyRequired(Boolean(health.demo_key_required));
       setApiStatus("online");
     } catch {
       setApiStatus("offline");
@@ -182,7 +184,7 @@ export function Header({
             <span className="font-semibold text-primary">#{shortSession}</span>
           </span>
 
-          <div className="relative" ref={popoverRef}>
+          {(demoKeyRequired || hasDemoKey) && (<div className="relative" ref={popoverRef}>
             <button
               type="button"
               onClick={() => setPopoverOpen((prev) => !prev)}
@@ -247,8 +249,7 @@ export function Header({
                 </form>
               </div>
             )}
-          </div>
-
+          </div>)}
           <button
             type="button"
             onClick={handleNewSession}

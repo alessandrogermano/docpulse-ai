@@ -1,7 +1,9 @@
 import hashlib
 import logging
-from datetime import date
+import os
+from datetime import date, datetime, timezone
 from decimal import Decimal
+from pathlib import Path
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
@@ -22,37 +24,104 @@ from app.schemas.document import (
     MetricsOut,
     MonthlyMetricOut,
 )
-from app.security import get_session_id, limiter, validate_pdf_magic_bytes, verify_demo_access
-from app.services.ai_service import AIExtractionError, extract_invoice_data
-from app.services.pdf_service import PDFExtractionError, extract_text_from_pdf
+from app.security import (
+    get_session_id,
+    limiter,
+    validate_upload_magic_bytes,
+    validate_upload_metadata,
+    validate_xml_safety,
+    verify_demo_access,
+)
+from app.services.ai_service import (
+    AIExtractionError,
+    extract_invoice_data,
+    extract_invoice_data_from_media,
+)
+from app.services.document_service import DocumentExtractionError, extract_document_payload
 from app.services.storage_service import StorageError, StorageService, get_storage_service
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["Documents & Metrics"])
 
 _UPLOAD_CHUNK_SIZE = 64 * 1024
-_ALLOWED_CONTENT_TYPES = {"application/pdf", "application/octet-stream", "binary/octet-stream"}
+_DOWNLOAD_MEDIA_TYPES = {
+    ".pdf": "application/pdf",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xml": "application/xml",
+    ".txt": "text/plain; charset=utf-8",
+}
 
 
-async def _read_upload_limited(file: UploadFile, max_bytes: int, max_mb: int) -> bytes:
+async def _read_upload_limited(
+    file: UploadFile,
+    max_bytes: int,
+    max_mb: int,
+    filename: str,
+    content_type: str | None,
+) -> tuple[bytes, str, str]:
     chunks: list[bytes] = []
     total_size = 0
+    header_validated = False
+    header_buf = bytearray()
+    detected: tuple[str, str] | None = None
 
     while chunk := await file.read(_UPLOAD_CHUNK_SIZE):
-        if not chunks:
-            validate_pdf_magic_bytes(chunk)
         total_size += len(chunk)
         if total_size > max_bytes:
             raise HTTPException(
                 status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                 detail=f"Arquivo excede o limite de {max_mb} MB.",
             )
+        if not header_validated:
+            header_buf.extend(chunk[:64])
+            if len(header_buf) >= 16:
+                detected = validate_upload_magic_bytes(filename, content_type, bytes(header_buf))
+                header_validated = True
         chunks.append(chunk)
 
     if not chunks:
-        validate_pdf_magic_bytes(b"")
+        validate_upload_magic_bytes(filename, content_type, b"")
 
-    return b"".join(chunks)
+    data = b"".join(chunks)
+    if not header_validated:
+        detected = validate_upload_magic_bytes(filename, content_type, data[:64])
+
+    assert detected is not None
+    kind, mime_type = detected
+    return data, kind, mime_type
+
+
+def _get_daily_upload_limit(default_limit: int) -> int:
+    raw = os.getenv("DAILY_UPLOAD_LIMIT")
+    if raw is None or not raw.strip():
+        return default_limit
+    try:
+        return int(raw.strip())
+    except ValueError:
+        return default_limit
+
+
+def _enforce_daily_upload_limit(db: Session, daily_limit: int) -> None:
+    if daily_limit <= 0:
+        return
+    start_of_day = datetime.now(timezone.utc).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    uploads_today = (
+        db.scalar(select(func.count(Document.id)).where(Document.created_at >= start_of_day)) or 0
+    )
+    if uploads_today >= daily_limit:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=(
+                f"Limite diário de {daily_limit} uploads da demonstração atingido. "
+                "Tente novamente amanhã."
+            ),
+        )
 
 
 def _cleanup_storage(storage: StorageService, storage_key: str) -> None:
@@ -87,25 +156,21 @@ async def upload_document(
     db: Session = Depends(get_db),
 ) -> Document:
     settings = get_settings()
+    filename = file.filename or ""
+    validate_upload_metadata(filename, file.content_type)
 
-    if not file.filename or not file.filename.lower().endswith(".pdf"):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Apenas arquivos com extensão .pdf são aceitos.",
-        )
-
-    if file.content_type and file.content_type.lower() not in _ALLOWED_CONTENT_TYPES:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Tipo de arquivo inválido. Envie um PDF.",
-        )
-
-    pdf_bytes = await _read_upload_limited(
+    file_bytes, kind, mime_type = await _read_upload_limited(
         file,
         max_bytes=settings.max_upload_size_bytes,
         max_mb=settings.MAX_UPLOAD_SIZE_MB,
+        filename=filename,
+        content_type=file.content_type,
     )
-    file_hash = hashlib.sha256(pdf_bytes).hexdigest()
+
+    if kind == "xml":
+        validate_xml_safety(file_bytes)
+
+    file_hash = hashlib.sha256(file_bytes).hexdigest()
 
     existing = db.scalar(
         select(Document).where(
@@ -119,41 +184,49 @@ async def upload_document(
             detail="Este documento já foi enviado e processado nesta sessão.",
         )
 
+    _enforce_daily_upload_limit(db, _get_daily_upload_limit(settings.DAILY_UPLOAD_LIMIT))
+
     try:
-        raw_text = extract_text_from_pdf(pdf_bytes)
-    except PDFExtractionError as exc:
-        logger.warning("Falha ao extrair texto do PDF %s: %s", file.filename, exc)
+        payload = extract_document_payload(file_bytes, kind=kind, mime_type=mime_type)
+    except DocumentExtractionError as exc:
+        logger.warning("Falha ao ler arquivo %s (%s): %s", filename, kind, exc)
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Não foi possível ler o PDF enviado. Verifique se é um PDF válido com texto selecionável.",
+            detail=str(exc),
         ) from exc
 
     try:
         storage = get_storage_service()
         storage_key = storage.save(
-            filename=file.filename,
-            content=pdf_bytes,
-            content_type="application/pdf",
+            filename=filename,
+            content=file_bytes,
+            content_type=mime_type,
         )
     except StorageError as exc:
-        logger.exception("Erro ao salvar arquivo no storage: %s", file.filename)
+        logger.exception("Erro ao salvar arquivo no storage: %s", filename)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Falha ao armazenar o arquivo enviado.",
         ) from exc
 
     try:
-        extracted = extract_invoice_data(raw_text)
+        if payload.media_bytes is not None:
+            extracted = extract_invoice_data_from_media(
+                payload.media_bytes,
+                payload.media_mime_type or mime_type,
+            )
+        else:
+            extracted = extract_invoice_data(payload.raw_text or "")
     except AIExtractionError as exc:
-        logger.error("Erro na extração via IA para %s: %s", file.filename, exc)
+        logger.error("Erro na extração via IA para %s: %s", filename, exc)
         _cleanup_storage(storage, storage_key)
 
         failed_doc = Document(
             session_id=session_id,
             file_hash=None,
-            filename=file.filename,
+            filename=filename,
             storage_key="",
-            raw_text_preview=raw_text[:2000],
+            raw_text_preview=payload.preview_text,
             status=DocumentStatus.FAILED.value,
             error_message="Falha ao extrair dados estruturados do documento.",
         )
@@ -162,7 +235,7 @@ async def upload_document(
             db.commit()
         except SQLAlchemyError:
             db.rollback()
-            logger.exception("Falha ao registrar documento com erro no banco: %s", file.filename)
+            logger.exception("Falha ao registrar documento com erro no banco: %s", filename)
 
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
@@ -172,7 +245,7 @@ async def upload_document(
     document = Document(
         session_id=session_id,
         file_hash=file_hash,
-        filename=file.filename,
+        filename=filename,
         storage_key=storage_key,
         issuer_name=extracted.issuer_name,
         issuer_tax_id=extracted.issuer_tax_id,
@@ -182,7 +255,7 @@ async def upload_document(
         currency=extracted.currency,
         total_amount=extracted.total_amount,
         extracted_items=[item.model_dump() for item in extracted.items],
-        raw_text_preview=raw_text[:2000],
+        raw_text_preview=payload.preview_text,
         status=DocumentStatus.PROCESSED.value,
     )
     try:
@@ -200,7 +273,7 @@ async def upload_document(
     except SQLAlchemyError as exc:
         db.rollback()
         _cleanup_storage(storage, storage_key)
-        logger.exception("Erro ao persistir documento no PostgreSQL: %s", file.filename)
+        logger.exception("Erro ao persistir documento no PostgreSQL: %s", filename)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Erro interno ao salvar o documento processado.",
@@ -275,7 +348,7 @@ def download_document_file(
     if not document.storage_key:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Arquivo PDF não disponível para este documento.",
+            detail="Arquivo original não disponível para este documento.",
         )
 
     try:
@@ -290,12 +363,15 @@ def download_document_file(
     if file_path is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Arquivo PDF não encontrado no armazenamento.",
+            detail="Arquivo original não encontrado no armazenamento.",
         )
+
+    ext = Path(document.filename).suffix.lower()
+    media_type = _DOWNLOAD_MEDIA_TYPES.get(ext, "application/octet-stream")
 
     return FileResponse(
         path=file_path,
-        media_type="application/pdf",
+        media_type=media_type,
         filename=document.filename,
     )
 

@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     DEBUG: bool = True
     LOG_LEVEL: str = "INFO"
     MAX_UPLOAD_SIZE_MB: int = 10
+    DAILY_UPLOAD_LIMIT: int = 30
+    DEMO_ACCESS_KEY: str = ""
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     DATABASE_URL: str = (

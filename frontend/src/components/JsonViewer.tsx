@@ -93,7 +93,7 @@ export function JsonViewer({
           <span
             className={
               wrap
-                ? "min-w-0 flex-1 whitespace-pre-wrap break-all"
+                ? "min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]"
                 : "whitespace-pre"
             }
           >

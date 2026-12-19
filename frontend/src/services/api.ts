@@ -202,7 +202,7 @@ export async function downloadDocumentFile(
   const objectUrl = window.URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = objectUrl;
-  link.download = filename || `documento-${id}.pdf`;
+  link.download = filename || `documento-${id}`;
   document.body.appendChild(link);
   link.click();
   link.remove();
