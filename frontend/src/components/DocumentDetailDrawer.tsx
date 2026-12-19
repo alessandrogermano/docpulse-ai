@@ -546,7 +546,7 @@ export function DocumentDetailDrawer({
                         <div className="rounded-xl border border-subtle bg-surface p-2.5 text-[11px]">
                           <code className="font-mono font-semibold text-accent">total_amount</code>
                           <p className="mt-0.5 text-secondary">
-                            {tx("String decimal exata (evita erro de arredondamento float).", "Exact decimal string (avoids float rounding errors).")}
+                            {tx("String decimal com ponto (ex.: \"2050.00\"), evitando erro de arredondamento float.", "Decimal string with dot (e.g. \"2050.00\"), avoiding float rounding errors.")}
                           </p>
                         </div>
                         <div className="rounded-xl border border-subtle bg-surface p-2.5 text-[11px]">
@@ -567,17 +567,62 @@ export function DocumentDetailDrawer({
                             {tx("Array com description, quantity, unit_price e total_price.", "Array with description, quantity, unit_price, and total_price.")}
                           </p>
                         </div>
+                        <div className="rounded-xl border border-subtle bg-surface p-2.5 text-[11px]">
+                          <code className="font-mono font-semibold text-accent">issue_date</code>
+                          <p className="mt-0.5 text-secondary">
+                            {tx("Data no padrão ISO YYYY-MM-DD (ideal para ordenação e filtros).", "ISO YYYY-MM-DD date (ideal for sorting and filters).")}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-subtle bg-surface p-2.5 text-[11px]">
+                          <code className="font-mono font-semibold text-accent">currency</code>
+                          <p className="mt-0.5 text-secondary">
+                            {tx("Código ISO 4217 da moeda (ex.: BRL, USD, EUR).", "ISO 4217 currency code (e.g. BRL, USD, EUR).")}
+                          </p>
+                        </div>
                       </div>
 
                       <div className="rounded-xl border border-kraft-border/60 bg-kraft-soft/55 p-3 text-[11px] text-secondary">
                         <p className="font-bold text-primary">
                           {tx("Excel / Power BI (sem código):", "Excel / Power BI (no-code):")}
                         </p>
-                        <ol className="mt-1 list-decimal space-y-0.5 pl-4">
-                          <li>{tx("Exporte em JSON na tabela ou copie acima e salve como .json.", "Export JSON from the table or copy above and save as .json.")}</li>
-                          <li>{tx("No Excel/Power BI: Dados > Obter Dados > Do Arquivo > Do JSON.", "In Excel/Power BI: Data > Get Data > From File > From JSON.")}</li>
-                          <li>{tx("Clique em Para a Tabela e expanda a coluna extracted_items.", "Convert to Table and expand the extracted_items column.")}</li>
+                        <ol className="mt-1.5 list-decimal space-y-1 pl-4">
+                          <li>
+                            {tx(
+                              "Para 1 nota, copie o JSON acima e salve como .json (objeto único). Para várias notas, use Exportar JSON na tabela (lista/array).",
+                              "For 1 invoice, copy the JSON above and save as .json (single object). For multiple invoices, use Export JSON on the table (array)."
+                            )}
+                          </li>
+                          <li>
+                            {tx(
+                              "No Excel ou Power BI, vá em Dados → Obter Dados → Do Arquivo → Do JSON.",
+                              "In Excel or Power BI, go to Data → Get Data → From File → From JSON."
+                            )}
+                          </li>
+                          <li>
+                            {tx(
+                              "Na aba Transformar, clique em Para a Tabela e em OK. No cabeçalho de Column1, clique em ⇄, desmarque o prefixo da coluna original e confirme para exibir os campos da nota.",
+                              "On the Transform tab, click To Table and press OK. In Column1, click the expand icon (⇄), uncheck the original column prefix, and confirm to show invoice fields."
+                            )}
+                          </li>
+                          <li>
+                            {tx(
+                              "Opcional (1 linha por item): clique em ⇄ na coluna extracted_items em duas etapas — primeiro Expandir para Novas Linhas, depois marque description, quantity, unit_price e total_price.",
+                              "Optional (1 row per item): click ⇄ on extracted_items twice — first Expand to New Rows, then select description, quantity, unit_price, and total_price."
+                            )}
+                          </li>
+                          <li>
+                            {tx(
+                              "Para decimais corretos no Excel em PT-BR: clique com o botão direito em total_amount, quantity, unit_price e total_price → Alterar Tipo → Usando Localidade... → Número Decimal e Inglês (Estados Unidos). Depois clique em Página Inicial → Fechar e Carregar.",
+                              "For accurate decimals: right-click total_amount, quantity, unit_price, and total_price → Change Type → Using Locale... → Decimal Number and English (United States). Then click Home → Close & Load."
+                            )}
+                          </li>
                         </ol>
+                        <p className="mt-2 border-t border-kraft-border/40 pt-1.5 text-[10px] text-muted">
+                          {tx(
+                            "Dica: para abrir direto no Excel sem Power Query, prefira o botão CSV (Resumo ou Detalhado) na tabela.",
+                            "Tip: to open directly in Excel without Power Query, use the CSV button (Summary or Detailed) on the table."
+                          )}
+                        </p>
                       </div>
                     </div>
                   );
