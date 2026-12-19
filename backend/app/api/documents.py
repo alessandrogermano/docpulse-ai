@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import logging
 import os
@@ -11,6 +12,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import desc, func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.core.config import get_settings
 from app.core.database import get_db
@@ -54,6 +56,25 @@ _DOWNLOAD_MEDIA_TYPES = {
     ".xml": "application/xml",
     ".txt": "text/plain; charset=utf-8",
 }
+
+_ai_semaphore: asyncio.Semaphore | None = None
+_ai_semaphore_loop: asyncio.AbstractEventLoop | None = None
+_ai_semaphore_limit: int = 0
+
+
+def _get_ai_semaphore(limit: int) -> asyncio.Semaphore:
+    """Mantém fila assíncrona limitada de chamadas à IA vinculada ao event loop atual."""
+    global _ai_semaphore, _ai_semaphore_loop, _ai_semaphore_limit
+    current_loop = asyncio.get_running_loop()
+    if (
+        _ai_semaphore is None
+        or _ai_semaphore_loop is not current_loop
+        or _ai_semaphore_limit != limit
+    ):
+        _ai_semaphore = asyncio.Semaphore(limit)
+        _ai_semaphore_loop = current_loop
+        _ai_semaphore_limit = limit
+    return _ai_semaphore
 
 
 async def _read_upload_limited(
@@ -187,7 +208,12 @@ async def upload_document(
     _enforce_daily_upload_limit(db, _get_daily_upload_limit(settings.DAILY_UPLOAD_LIMIT))
 
     try:
-        payload = extract_document_payload(file_bytes, kind=kind, mime_type=mime_type)
+        payload = await run_in_threadpool(
+            extract_document_payload,
+            file_bytes,
+            kind=kind,
+            mime_type=mime_type,
+        )
     except DocumentExtractionError as exc:
         logger.warning("Falha ao ler arquivo %s (%s): %s", filename, kind, exc)
         raise HTTPException(
@@ -197,7 +223,8 @@ async def upload_document(
 
     try:
         storage = get_storage_service()
-        storage_key = storage.save(
+        storage_key = await run_in_threadpool(
+            storage.save,
             filename=filename,
             content=file_bytes,
             content_type=mime_type,
@@ -210,13 +237,18 @@ async def upload_document(
         ) from exc
 
     try:
-        if payload.media_bytes is not None:
-            extracted = extract_invoice_data_from_media(
-                payload.media_bytes,
-                payload.media_mime_type or mime_type,
-            )
-        else:
-            extracted = extract_invoice_data(payload.raw_text or "")
+        async with _get_ai_semaphore(settings.AI_MAX_CONCURRENCY):
+            if payload.media_bytes is not None:
+                extracted = await run_in_threadpool(
+                    extract_invoice_data_from_media,
+                    payload.media_bytes,
+                    payload.media_mime_type or mime_type,
+                )
+            else:
+                extracted = await run_in_threadpool(
+                    extract_invoice_data,
+                    payload.raw_text or "",
+                )
     except AIExtractionError as exc:
         logger.error("Erro na extração via IA para %s: %s", filename, exc)
         _cleanup_storage(storage, storage_key)

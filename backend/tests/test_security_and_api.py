@@ -5,15 +5,17 @@ from unittest.mock import MagicMock
 from uuid import uuid4
 
 import docx
+import pytest
 from google.genai import errors as genai_errors
 from reportlab.pdfgen import canvas
 
+from app.core.config import Settings
 from app.schemas.document import (
     DocumentCategory,
     InvoiceExtractionValidated,
     InvoiceItemValidated,
 )
-from app.services.ai_service import extract_invoice_data
+from app.services.ai_service import AIExtractionError, extract_invoice_data
 
 
 def _make_valid_pdf_bytes(text: str = "Nota Fiscal NF-2026-001 Emissor Cloud Ltda") -> bytes:
@@ -440,3 +442,157 @@ def test_gemini_retries_transient_failure_then_succeeds(monkeypatch):
     result = extract_invoice_data("Nota Fiscal NF-100 Emissor Fornecedor Retry OK")
     assert result.issuer_name == "Fornecedor Retry OK"
     assert mock_client.models.generate_content.call_count == 2
+
+
+def _make_test_settings(
+    primary: str = "modelo-primario",
+    fallbacks: str = "modelo-fb-1,modelo-fb-2",
+) -> Settings:
+    return Settings(
+        GEMINI_API_KEY="test-api-key",
+        GEMINI_MODEL=primary,
+        GEMINI_FALLBACK_MODELS=fallbacks,
+    )
+
+
+def test_settings_gemini_model_candidates_deduplicates():
+    s = _make_test_settings(
+        primary="gemini-3.1-flash-lite",
+        fallbacks=" gemini-3.1-flash-lite , gemini-3.5-flash-lite , , gemini-4-helium , gemini-3.5-flash-lite ",
+    )
+    assert s.gemini_model_candidates == [
+        "gemini-3.1-flash-lite",
+        "gemini-3.5-flash-lite",
+        "gemini-4-helium",
+    ]
+
+
+def test_gemini_fallback_on_404_and_429_switches_model(monkeypatch):
+    monkeypatch.setattr("app.services.ai_service.time.sleep", lambda _s: None)
+    monkeypatch.setattr(
+        "app.services.ai_service.get_settings",
+        lambda: _make_test_settings("modelo-primario", "modelo-fb-1,modelo-fb-2"),
+    )
+
+    called_models: list[str] = []
+    outcomes = [
+        genai_errors.APIError(404, {"error": {"message": "Model not found"}}, None),
+        genai_errors.APIError(429, {"error": {"message": "Quota exceeded"}}, None),
+        MagicMock(parsed=_sample_extraction("Fallback OK")),
+    ]
+
+    mock_client = MagicMock()
+
+    def _fake_generate_content(*, model, **_kwargs):
+        called_models.append(model)
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    mock_client.models.generate_content.side_effect = _fake_generate_content
+    monkeypatch.setattr("app.services.ai_service.genai.Client", lambda **_kwargs: mock_client)
+
+    result = extract_invoice_data("Nota Fiscal NF-200 Emissor Fallback OK")
+    assert result.issuer_name == "Fallback OK"
+    assert called_models == ["modelo-primario", "modelo-fb-1", "modelo-fb-2"]
+
+
+def test_gemini_fails_fast_on_400_without_calling_fallback(monkeypatch):
+    monkeypatch.setattr("app.services.ai_service.time.sleep", lambda _s: None)
+    monkeypatch.setattr(
+        "app.services.ai_service.get_settings",
+        lambda: _make_test_settings("modelo-primario", "modelo-fb-1"),
+    )
+
+    mock_client = MagicMock()
+    mock_client.models.generate_content.side_effect = genai_errors.APIError(
+        400, {"error": {"message": "API key not valid"}}, None
+    )
+    monkeypatch.setattr("app.services.ai_service.genai.Client", lambda **_kwargs: mock_client)
+
+    with pytest.raises(AIExtractionError):
+        extract_invoice_data("Nota Fiscal NF-300")
+    assert mock_client.models.generate_content.call_count == 1
+
+
+def test_gemini_single_model_retries_transient_error(monkeypatch):
+    monkeypatch.setattr("app.services.ai_service.time.sleep", lambda _s: None)
+    monkeypatch.setattr(
+        "app.services.ai_service.get_settings",
+        lambda: _make_test_settings("modelo-unico", ""),
+    )
+
+    called_models: list[str] = []
+    outcomes = [
+        genai_errors.APIError(503, {"error": {"message": "High demand"}}, None),
+        MagicMock(parsed=_sample_extraction("Retry Unico OK")),
+    ]
+
+    mock_client = MagicMock()
+
+    def _fake_generate_content(*, model, **_kwargs):
+        called_models.append(model)
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    mock_client.models.generate_content.side_effect = _fake_generate_content
+    monkeypatch.setattr("app.services.ai_service.genai.Client", lambda **_kwargs: mock_client)
+
+    result = extract_invoice_data("Nota Fiscal NF-400")
+    assert result.issuer_name == "Retry Unico OK"
+    assert called_models == ["modelo-unico", "modelo-unico"]
+
+
+def test_gemini_respects_total_time_budget(monkeypatch):
+    monkeypatch.setattr("app.services.ai_service.time.sleep", lambda _s: None)
+    monkeypatch.setattr(
+        "app.services.ai_service.get_settings",
+        lambda: _make_test_settings("m1", "m2,m3"),
+    )
+
+    clock = iter([0.0, 0.0, 47.5])
+    monkeypatch.setattr("app.services.ai_service.time.monotonic", lambda: next(clock))
+
+    mock_client = MagicMock()
+    mock_client.models.generate_content.side_effect = genai_errors.APIError(
+        504, {"error": {"message": "Deadline expired"}}, None
+    )
+    monkeypatch.setattr("app.services.ai_service.genai.Client", lambda **_kwargs: mock_client)
+
+    with pytest.raises(AIExtractionError):
+        extract_invoice_data("Nota Fiscal NF-500")
+    assert mock_client.models.generate_content.call_count == 1
+
+
+def test_upload_runs_ai_extraction_in_threadpool(client, monkeypatch):
+    from starlette.concurrency import run_in_threadpool as real_run_in_threadpool
+
+    called_funcs: list[str] = []
+
+    async def _spy_threadpool(func, *args, **kwargs):
+        called_funcs.append(getattr(func, "__name__", repr(func)))
+        return await real_run_in_threadpool(func, *args, **kwargs)
+
+    def _mock_extract(_text: str):
+        return _sample_extraction("Threadpool OK")
+
+    monkeypatch.setattr("app.api.documents.run_in_threadpool", _spy_threadpool)
+    monkeypatch.setattr("app.api.documents.extract_invoice_data", _mock_extract)
+
+    resp = client.post(
+        "/api/documents/upload",
+        files={
+            "file": (
+                "threadpool_ok.pdf",
+                _make_valid_pdf_bytes("Nota Fiscal Threadpool Concorrencia"),
+                "application/pdf",
+            )
+        },
+    )
+    assert resp.status_code == 201
+    assert "extract_document_payload" in called_funcs
+    assert "save" in called_funcs
+    assert "_mock_extract" in called_funcs
